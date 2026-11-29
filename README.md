@@ -1,0 +1,153 @@
+# FlowPlan — a community tool for HertzFlow
+
+**by @emnirex · Hertzflow Africa**
+
+FlowPlan is a free trade planner for [HertzFlow](https://www.hertzflow.xyz/) (RFQ perps on BNB Chain, USDT collateral).
+Before you open a trade, it shows you whether **Normal** mode or **Hyper Lev** mode leaves you more money, and checks the Hyper Lev rules for you.
+
+> ⚠️ **Estimates only, not financial advice, check the official app.**
+> FlowPlan is an **unofficial** community tool. It is not made by, affiliated with, or endorsed by HertzFlow.
+> It never places trades and never asks your wallet to sign anything.
+
+---
+
+## What it does
+
+- **Live prices** for all 66 HertzFlow Oracle markets (crypto, FX, commodities, stocks), refreshed every 15 seconds, with the oracle time shown in Africa/Lagos time.
+- **Searchable market picker**, Long/Short, collateral, a leverage slider (1.1x to 200x), and an expected move as a % or as a target price.
+- **Hold time and a funding/borrow rate** (%/hour, editable) for the holding cost.
+- **Stop loss and take profit** as PnL % of collateral.
+- **Side-by-side results** for each mode: position size, fees or profit share (with the tier shown), funding, gross PnL, net PnL and ROI on collateral.
+- **Verdict banner** that says which mode nets more and why, with an **"Open this trade on HertzFlow"** button.
+- **Hyper Lev rule checks**: minimum size, the mandatory −80% to −30% SL band, the leverage range and market-only orders.
+- **"If your stop loss is hit"**: what you would lose in each mode.
+- **Rough liquidation distance** (≈ 1 / leverage, approximate).
+- **"How the numbers work"**: every step of the math, the full profit-share tier table with your tier highlighted, and a glossary that links to the official docs.
+- **Settings**: Normal fee in bps (default 5, docs say 4–6), Hyper min size (default 750, docs example), leverage ranges, and an optional loss rebate.
+- **Read-only Connect Wallet** (Rabby, MetaMask or any browser wallet). It asks to switch to BNB Smart Chain, shows your USDT (BSC) and BNB balance, and has a **Use balance** button. It warns you if your collateral is more than your balance. No transactions and no signatures.
+
+Nothing to configure: **no API keys, no `.env` file, no environment variables.**
+
+---
+
+## Run it on Windows (step by step)
+
+### 1. Install the tools (one time)
+1. Install **Node.js LTS** (version 20 or newer) from https://nodejs.org. Click "Next" through the installer and keep the defaults.
+2. Install **VS Code** from https://code.visualstudio.com.
+3. (Optional) Install **Git** from https://git-scm.com if you want to push to GitHub.
+
+### 2. Open the project
+1. Unzip `flowplan.zip` somewhere easy, for example `C:\Users\<you>\Documents\flowplan`.
+2. Open VS Code, then go to **File → Open Folder…** and pick the `flowplan` folder.
+3. Open a terminal inside VS Code: **Terminal → New Terminal**.
+
+### 3. Install and start
+Type these in the terminal and press Enter after each one:
+
+```bash
+npm install
+npm run dev
+```
+
+Then open **http://localhost:3000** in your browser. 🎉
+
+To stop the app, click in the terminal and press `Ctrl + C`.
+
+### Other commands
+| Command | What it does |
+| --- | --- |
+| `npm test` | Runs the math unit tests (vitest) |
+| `npm run build` | Makes a production build (same check Vercel runs) |
+| `npm start` | Serves the production build after `npm run build` |
+
+**Tip:** If PowerShell says *"running scripts is disabled on this system"*, use **Command Prompt** instead. In VS Code, click the `˅` next to the `+` in the terminal panel, choose **Command Prompt**, and run the commands again.
+
+---
+
+## Put it online for free with Vercel
+
+1. Create a new **empty** repository on GitHub, for example `flowplan`.
+2. Upload the project to it. Either drag the files into GitHub's **"uploading an existing file"** page (don't upload `node_modules` or `.next`), or run:
+   ```bash
+   git init
+   git add .
+   git commit -m "FlowPlan"
+   git branch -M main
+   git remote add origin https://github.com/<your-username>/flowplan.git
+   git push -u origin main
+   ```
+3. Go to https://vercel.com, sign in with GitHub, then click **Add New… → Project**.
+4. Pick your `flowplan` repository and click **Import**.
+5. Leave everything as it is. The framework is detected as **Next.js**, and you **don't need any environment variables**.
+6. Click **Deploy**. In about a minute you'll get a link like `https://flowplan-xyz.vercel.app`.
+
+Every time you push to GitHub after that, Vercel updates the site automatically.
+
+---
+
+## How the math works (short version)
+
+All math lives in [`lib/calc.ts`](lib/calc.ts) and is unit-tested in [`tests/calc.test.ts`](tests/calc.test.ts).
+
+- **Size** = collateral × leverage
+- **Gross PnL** = size × price move % (capped at your TP or SL if the move reaches them)
+- **Funding** = size × rate %/h × hours (negative means you pay; it applies in both modes)
+- **Normal net** = gross − open fee − close fee + funding (+ loss rebate if turned on)
+  - Fees are 4–6 bps of size each way (adjustable, default 5).
+  - The loss rebate is collateral × factor (up to 20%). It only applies on a losing close and never takes you past break-even.
+- **Hyper Lev net** = gross − profit share + funding
+  - Open and close fees are 0%.
+  - The profit share is only taken on a profit, on gross directional PnL, using ROI = gross / collateral:
+
+| ROI % at close | You keep |
+| --- | --- |
+| 0% – 1% | 20% |
+| 1% – 5% | 20% → 50% (linear) |
+| 5% – 100% | 50% → 80% (linear) |
+| 100% – 500% | 80% |
+| 500% – 2,500% | 80% → 90% (linear) |
+| > 2,500% | 90% |
+
+  - **No profit share on losses.** If the trade loses, you only lose the loss plus funding.
+- **Liquidation distance** ≈ 1 / leverage (approximate). The liquidation fee is 20 bps of size.
+
+**Mockup example** (100 USDT, 10x, +0.09%, 1h, −0.004%/h, 5 bps):
+Normal = 0.90 − 1.00 − 0.04 = **−0.14 USDT**.
+Hyper Lev = 0.90 × 20% − 0.04 = **+0.14 USDT**.
+
+Sources: [Hyper Lev docs](https://hertzflow.gitbook.io/hertzflow-docs/trade-on-hertzflow/hyper-lev) · [Position Management docs](https://hertzflow.gitbook.io/hertzflow-docs/trade-on-hertzflow/position-management) · [Oracle API](https://hertzflow.gitbook.io/hertzflow-docs/tech-docs/api)
+
+### What isn't modelled
+- Price impact (it settles at close and can be positive or negative)
+- Slippage
+- Maintenance margin in the liquidation price
+- Gas and execution fees
+
+Leverage ranges (Normal 1.1x–50x, Hyper 85x–200x) and the Hyper minimum size (750 USDT) are **docs examples**. Each market sets its own, so check the app and edit them in Settings.
+
+---
+
+## Project files
+
+```
+app/
+  api/prices/route.ts   Server route: fetches the HertzFlow Oracle (10s cache)
+  layout.tsx            Page title, social preview metadata
+  page.tsx              Home page
+  globals.css           Styles (dark + cyan theme)
+  icon.png, apple-icon.png, opengraph-image.png, twitter-image.png
+components/
+  Planner.tsx           The whole planner UI
+  useWallet.ts          Read-only wallet hook (connect, switch to BSC, balances)
+  NumInput.tsx, Tip.tsx Small UI helpers
+lib/
+  calc.ts               All the trading math (pure functions)
+  wallet.ts             BSC chain + USDT balance helpers (viem)
+tests/calc.test.ts      Unit tests
+public/                 Logo + fonts
+```
+
+USDT on BNB Smart Chain: `0x55d398326f99059fF775485246999027B3197955` (18 decimals, read from the token contract).
+
+Made with 💙 for the HertzFlow community.

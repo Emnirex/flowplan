@@ -1,0 +1,52 @@
+import { NextResponse } from "next/server";
+
+// Public HertzFlow Oracle API (no auth). Docs: https://hertzflow.gitbook.io/hertzflow-docs/tech-docs/api
+// Response shape: { data: { prices: [{ symbol, bsc_token_addr, price: "string", timestamp: unixSeconds }] } }
+const ORACLE_URL = "https://oracle-aggregator.hertzflow.xyz/api/v1/latestPrice?get_all=true";
+const TTL_MS = 10_000;
+
+export const dynamic = "force-dynamic";
+
+export interface PriceRow {
+  symbol: string;
+  price: number;
+  timestamp: number; // unix seconds
+}
+interface Payload {
+  prices: PriceRow[];
+  fetchedAt: number; // ms
+  source: string;
+}
+
+let cache: { at: number; payload: Payload } | null = null;
+
+async function load(): Promise<Payload> {
+  const res = await fetch(ORACLE_URL, { cache: "no-store", headers: { accept: "application/json" }, signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw new Error(`Oracle responded ${res.status}`);
+  const json = (await res.json()) as { data?: { prices?: Array<{ symbol?: unknown; price?: unknown; timestamp?: unknown }> } };
+  const rows = json?.data?.prices;
+  if (!Array.isArray(rows)) throw new Error("Unexpected oracle response shape");
+  const prices: PriceRow[] = rows
+    .map((r) => ({ symbol: String(r.symbol ?? ""), price: Number(r.price), timestamp: Number(r.timestamp) }))
+    .filter((r) => r.symbol && isFinite(r.price) && r.price > 0)
+    .sort((a, b) => a.symbol.localeCompare(b.symbol));
+  return { prices, fetchedAt: Date.now(), source: "HertzFlow Oracle" };
+}
+
+export async function GET() {
+  const now = Date.now();
+  if (cache && now - cache.at < TTL_MS) {
+    return NextResponse.json(cache.payload, { headers: { "Cache-Control": "public, s-maxage=10, stale-while-revalidate=20" } });
+  }
+  try {
+    const payload = await load();
+    cache = { at: now, payload };
+    return NextResponse.json(payload, { headers: { "Cache-Control": "public, s-maxage=10, stale-while-revalidate=20" } });
+  } catch (e) {
+    if (cache) {
+      // Serve the last good snapshot, flagged as stale.
+      return NextResponse.json({ ...cache.payload, stale: true }, { headers: { "Cache-Control": "no-store" } });
+    }
+    return NextResponse.json({ error: (e as Error).message || "Oracle unavailable" }, { status: 502, headers: { "Cache-Control": "no-store" } });
+  }
+}
