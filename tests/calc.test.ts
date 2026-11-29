@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_INPUTS, Inputs, approxLiqDistancePct, approxLiqPrice, compare, computeMode, keepFraction,
+  DEFAULT_INPUTS, Inputs, RULES, approxLiqDistancePct, approxLiqPrice, compare, computeMode, keepFraction,
   movePctToPrice, targetToMovePct, tierIndexForRoi, resolveExit,
 } from "../lib/calc";
+import { DEFAULT_MARKET, TRADED_SYMBOLS, filterTradedPrices } from "../lib/markets";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const mk = (o: Partial<Inputs> = {}): Inputs => ({ ...DEFAULT_INPUTS, ...o });
@@ -59,7 +60,7 @@ describe("mockup example: 100 USDT, 10x, +0.09%, 1h, −0.004%/h, 5 bps", () => 
     const ids = Object.fromEntries(res.hyper.checks.map((c) => [c.id, c.level]));
     expect(ids.minSize).toBe("ok");
     expect(ids.sl).toBe("ok");
-    expect(ids.leverage).toBe("warn"); // 10x is outside the docs example 85–200x range
+    expect(ids.leverage).toBe("warn"); // 10x is outside the default Hyper Lev 85x–95x range
   });
 });
 
@@ -145,5 +146,42 @@ describe("prices and liquidation helpers", () => {
   it("fee bps setting scales Normal fees", () => {
     expect(r2(computeMode(mk({ normalFeeBps: 4 }), "normal").fees)).toBe(0.8);
     expect(r2(computeMode(mk({ normalFeeBps: 6 }), "normal").fees)).toBe(1.2);
+  });
+});
+
+describe("default leverage bounds (live 95x cap)", () => {
+  it("defaults to 50x Normal, 85x–95x Hyper Lev, and a 95x slider cap", () => {
+    expect(RULES.sliderMaxLeverage).toBe(95);
+    expect(DEFAULT_INPUTS.normalMaxLeverage).toBe(50);
+    expect(DEFAULT_INPUTS.hyperMinLeverage).toBe(85);
+    expect(DEFAULT_INPUTS.hyperMaxLeverage).toBe(95);
+  });
+  it("50x is OK in Normal; 51x warns", () => {
+    expect(computeMode(mk({ leverage: 50 }), "normal").checks.find((c) => c.id === "leverage")!.level).toBe("ok");
+    expect(computeMode(mk({ leverage: 51 }), "normal").checks.find((c) => c.id === "leverage")!.level).toBe("warn");
+  });
+  it("95x is in the Hyper Lev range; 84x and 96x warn", () => {
+    const lvl = (lev: number) => computeMode(mk({ leverage: lev }), "hyper").checks.find((c) => c.id === "leverage")!.level;
+    expect(lvl(85)).toBe("ok");
+    expect(lvl(95)).toBe("ok");
+    expect(lvl(84)).toBe("warn");
+    expect(lvl(96)).toBe("warn");
+    expect(lvl(200)).toBe("warn");
+  });
+});
+
+describe("traded markets list", () => {
+  it("is BTC, ETH, BNB and XAU, defaulting to BTC/USD", () => {
+    expect(TRADED_SYMBOLS).toEqual(["BTC/USD", "ETH/USD", "BNB/USD", "XAU/USD"]);
+    expect(DEFAULT_MARKET).toBe("BTC/USD");
+  });
+  it("keeps only listed pairs, in list order", () => {
+    const rows = [
+      { symbol: "XAU/USD", price: 1 },
+      { symbol: "EUR/USD", price: 2 },
+      { symbol: "BTC/USD", price: 3 },
+      { symbol: "ETH/USD", price: 4 },
+    ];
+    expect(filterTradedPrices(rows).map((r) => r.symbol)).toEqual(["BTC/USD", "ETH/USD", "XAU/USD"]);
   });
 });

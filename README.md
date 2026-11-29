@@ -13,8 +13,8 @@ Before you open a trade, it shows you whether **Normal** mode or **Hyper Lev** m
 
 ## What it does
 
-- **Live prices** for all 66 HertzFlow Oracle markets (crypto, FX, commodities, stocks), refreshed every 15 seconds, with the oracle time shown in Africa/Lagos time.
-- **Searchable market picker**, Long/Short, collateral, a leverage slider (1.1x to 200x), and an expected move as a % or as a target price.
+- **Live prices** for the 4 markets HertzFlow currently trades (BTC/USD, ETH/USD, BNB/USD, XAU/USD), filtered from the Oracle feed, refreshed every 15 seconds, with the oracle time shown in Africa/Lagos time. Add a pair in `lib/markets.ts` when HertzFlow lists a new one.
+- **Searchable market picker** grouped as Crypto and Commodities, Long/Short, collateral, a leverage slider (1.1x to 95x), and an expected move as a % or as a target price.
 - **Hold time and a funding/borrow rate** (%/hour, editable) for the holding cost.
 - **Stop loss and take profit** as PnL % of collateral.
 - **Side-by-side results** for each mode: position size, fees or profit share (with the tier shown), funding, gross PnL, net PnL and ROI on collateral.
@@ -124,7 +124,7 @@ Sources: [Hyper Lev docs](https://hertzflow.gitbook.io/hertzflow-docs/trade-on-h
 - Maintenance margin in the liquidation price
 - Gas and execution fees
 
-Leverage ranges (Normal 1.1x–50x, Hyper 85x–200x) and the Hyper minimum size (750 USDT) are **docs examples**. Each market sets its own, so check the app and edit them in Settings.
+The live HertzFlow trade panel shows a **95x** max on the current markets, so the slider and the default Hyper Lev max are capped at 95x (docs still mention an example Hyper band of 85x–200x). Defaults: Normal 1.1x–50x (docs example for majors), Hyper Lev 85x–95x. The Hyper minimum size (750 USDT) is also a docs example. Each market can differ, so check the app and edit the ranges in Settings.
 
 ---
 
@@ -143,6 +143,7 @@ components/
   NumInput.tsx, Tip.tsx Small UI helpers
 lib/
   calc.ts               All the trading math (pure functions)
+  markets.ts            The 4 traded pairs (edit this list to add a market)
   wallet.ts             BSC chain + USDT balance helpers (viem)
 tests/calc.test.ts      Unit tests
 public/                 Logo + fonts

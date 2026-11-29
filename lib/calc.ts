@@ -38,7 +38,9 @@ export const DOCS = {
 export const RULES = {
   minCollateral: 10, // USDT, position-management "Order Parameters"
   minLeverage: 1.1,
-  sliderMaxLeverage: 200,
+  // Live HertzFlow trade panel (BTC/ETH/BNB/XAU) shows a 95x badge. Docs still
+  // cite an example Hyper band of 85x–200x; when they conflict, follow the live max.
+  sliderMaxLeverage: 95,
   normalFeeBpsMin: 4,
   normalFeeBpsMax: 6,
   hyperSlUpper: -30, // SL must be at or below -30% PnL
@@ -47,11 +49,12 @@ export const RULES = {
   tpMax: 2500, // TP/SL bounded between -80% and +2500% PnL
   liquidationFeeBps: 20,
   maxRebateFactorPct: 20,
-  // Docs EXAMPLES (market-specific, user editable in settings):
+  // Defaults (editable in Settings). Normal 50x and Hyper min 85x are docs examples
+  // for majors; Hyper max follows the live 95x market badge, not the 200x docs example.
   exampleHyperMinSize: 750,
   exampleNormalMaxLeverage: 50,
   exampleHyperMinLeverage: 85,
-  exampleHyperMaxLeverage: 200,
+  exampleHyperMaxLeverage: 95,
 } as const;
 
 export interface Tier {
@@ -110,7 +113,7 @@ export interface Inputs {
   /** optional Normal loss rebate (opened on weaker OI side) */
   rebateEnabled: boolean;
   rebateFactorPct: number; // 0–20
-  /** market-specific Hyper Lev settings (docs examples by default) */
+  /** market-specific settings (docs examples + live 95x Hyper/slider cap by default) */
   hyperMinSize: number;
   hyperMinLeverage: number;
   hyperMaxLeverage: number;
@@ -232,14 +235,14 @@ function baseChecks(inp: Inputs, mode: Mode, size: number): Check[] {
         id: "leverage",
         level: "warn",
         title: "Leverage above Normal cap",
-        detail: `${fmtLev(inp.leverage)} is above ${fmtLev(inp.normalMaxLeverage)} (docs example; caps are per market)`,
+        detail: `${fmtLev(inp.leverage)} is above the ${fmtLev(inp.normalMaxLeverage)} Normal cap (docs example for majors; live market max is 95x)`,
       });
     } else {
       checks.push({
         id: "leverage",
         level: "ok",
         title: "Leverage OK",
-        detail: `${fmtLev(inp.leverage)} within ${fmtLev(RULES.minLeverage)} – ${fmtLev(inp.normalMaxLeverage)} (example cap; per market)`,
+        detail: `${fmtLev(inp.leverage)} within ${fmtLev(RULES.minLeverage)} – ${fmtLev(inp.normalMaxLeverage)} (docs example for majors; live market max is 95x)`,
       });
     }
     if (inp.slPnlPct == null) {
@@ -316,15 +319,15 @@ function baseChecks(inp: Inputs, mode: Mode, size: number): Check[] {
       checks.push({
         id: "leverage",
         level: "warn",
-        title: "Leverage outside example range",
-        detail: `${fmtLev(inp.leverage)} vs ${fmtLev(inp.hyperMinLeverage)} – ${fmtLev(inp.hyperMaxLeverage)} (docs example; set per market, check the app)`,
+        title: "Leverage outside Hyper Lev range",
+        detail: `${fmtLev(inp.leverage)} vs ${fmtLev(inp.hyperMinLeverage)} – ${fmtLev(inp.hyperMaxLeverage)} (Hyper Lev band; live max 95x, check the app)`,
       });
     } else {
       checks.push({
         id: "leverage",
         level: "ok",
         title: "Leverage in range",
-        detail: `${fmtLev(inp.leverage)} within ${fmtLev(inp.hyperMinLeverage)} – ${fmtLev(inp.hyperMaxLeverage)} (example; per market)`,
+        detail: `${fmtLev(inp.leverage)} within ${fmtLev(inp.hyperMinLeverage)} – ${fmtLev(inp.hyperMaxLeverage)} (Hyper Lev band; live max 95x)`,
       });
     }
     checks.push({ id: "market", level: "info", title: "Market order only", detail: "no limit orders; collateral withdrawal disabled" });

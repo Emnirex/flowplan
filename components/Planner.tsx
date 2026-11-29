@@ -5,6 +5,7 @@ import {
   fmtPct, fmtPrice, fmtSigned, movePctToPrice, pnlPctToMovePct, targetToMovePct, tierIndexForRoi,
   type Check, type Inputs, type ModeResult, type Side,
 } from "@/lib/calc";
+import { DEFAULT_MARKET, TRADED_MARKETS, filterTradedPrices } from "@/lib/markets";
 import { BSC_CHAIN_ID, shortAddr } from "@/lib/wallet";
 import NumInput from "./NumInput";
 import Tip from "./Tip";
@@ -22,7 +23,7 @@ function fmtLagos(tsSec: number): string {
   return `${date}, ${time} Africa/Lagos`;
 }
 
-/* ---- leverage slider: log scale 1.1x → 200x ---- */
+/* ---- leverage slider: log scale 1.1x → 95x (live market max) ---- */
 const LMIN = RULES.minLeverage;
 const LMAX = RULES.sliderMaxLeverage;
 const levToPos = (l: number) => (Math.log(l / LMIN) / Math.log(LMAX / LMIN)) * 1000;
@@ -49,7 +50,7 @@ export default function Planner() {
   const [prices, setPrices] = useState<PriceRow[]>([]);
   const [priceErr, setPriceErr] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
-  const [symbol, setSymbol] = useState("BTC/USD");
+  const [symbol, setSymbol] = useState<string>(DEFAULT_MARKET);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [query, setQuery] = useState("");
 
@@ -58,7 +59,7 @@ export default function Planner() {
       const r = await fetch("/api/prices", { cache: "no-store" });
       const j = await r.json();
       if (!r.ok || !Array.isArray(j.prices)) throw new Error(j?.error || `HTTP ${r.status}`);
-      setPrices(j.prices);
+      setPrices(filterTradedPrices(j.prices));
       setStale(Boolean(j.stale));
       setPriceErr(null);
     } catch (e) {
@@ -281,16 +282,22 @@ export default function Planner() {
             </div>
             {pickerOpen && (
               <div className="dropdown">
-                <input autoFocus placeholder={`Search ${prices.length || 66} markets (BTC, XAU, EUR, NVDA…)`} value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search markets" />
+                <input autoFocus placeholder={`Search ${TRADED_MARKETS.length} markets (BTC, ETH, BNB, XAU)`} value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search markets" />
                 <ul role="listbox">
-                  {filtered.map((p) => (
-                    <li key={p.symbol}>
-                      <button className={p.symbol === symbol ? "sel" : ""} role="option" aria-selected={p.symbol === symbol}
-                        onClick={() => { setSymbol(p.symbol); setPickerOpen(false); }}>
-                        <span>{p.symbol}</span><span className="p">{fmtPrice(p.price)}</span>
-                      </button>
-                    </li>
-                  ))}
+                  {TRADED_MARKETS.flatMap((m, i) => {
+                    const p = filtered.find((r) => r.symbol === m.symbol);
+                    if (!p) return [];
+                    const prevVisible = TRADED_MARKETS.slice(0, i).some((x) => filtered.some((r) => r.symbol === x.symbol) && x.category === m.category);
+                    return [(
+                      <li key={p.symbol}>
+                        {!prevVisible && <div className="cat">{m.category}</div>}
+                        <button className={p.symbol === symbol ? "sel" : ""} role="option" aria-selected={p.symbol === symbol}
+                          onClick={() => { setSymbol(p.symbol); setPickerOpen(false); }}>
+                          <span>{p.symbol}</span><span className="p">{fmtPrice(p.price)}</span>
+                        </button>
+                      </li>
+                    )];
+                  })}
                   {!filtered.length && <li className="note" style={{ padding: 8 }}>{prices.length ? "No market matches." : "Prices not loaded yet."}</li>}
                 </ul>
               </div>
@@ -335,7 +342,7 @@ export default function Planner() {
 
           <div className="field">
             <div className="field-label">
-              <span>Leverage <Tip text="Leverage caps are set per market. Docs example: Normal 1.1x–50x, Hyper Lev 85x–200x. Edit both in Settings to match the market in the app." href={DOCS.leverage} /></span>
+              <span>Leverage <Tip text="Live HertzFlow markets show a 95x max. Defaults: Normal 1.1x–50x (docs example for majors), Hyper Lev 85x–95x (docs high-min example, capped at the live 95x). Edit both in Settings to match the app." href={DOCS.leverage} /></span>
               <span className="hint" style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <input className="lev-num" aria-label="Leverage value" inputMode="decimal" value={inp.leverage}
                   onChange={(e) => { const n = Number(e.target.value); if (isFinite(n) && n > 0) set("leverage", Math.min(LMAX, n)); }}
@@ -348,11 +355,11 @@ export default function Planner() {
               style={{ ["--fill" as string]: `${levToPos(Math.min(LMAX, Math.max(LMIN, inp.leverage))) / 10}%` }}
               onChange={(e) => set("leverage", posToLev(Number(e.target.value)))} />
             <div className="lev-scale">
-              {[1.1, 10, 50, 85, 200].map((l) => (
+              {[1.1, 10, 50, 85, 95].map((l) => (
                 <span key={l} style={{ left: `${Math.min(97, Math.max(3, levToPos(l) / 10))}%` }}>{l}x</span>
               ))}
             </div>
-            <p className="note">Normal: 1.1x–{fmtLev(inp.normalMaxLeverage)} · Hyper Lev: {fmtLev(inp.hyperMinLeverage)}–{fmtLev(inp.hyperMaxLeverage)} (docs examples; per market)</p>
+            <p className="note">Normal: 1.1x–{fmtLev(inp.normalMaxLeverage)} · Hyper Lev: {fmtLev(inp.hyperMinLeverage)}–{fmtLev(inp.hyperMaxLeverage)} (Normal cap from docs; Hyper max follows the live 95x badge)</p>
           </div>
 
           <div className="two">
@@ -565,7 +572,7 @@ export default function Planner() {
           <div style={{ marginTop: 4 }}>FlowPlan is an unofficial community tool. Not affiliated with or endorsed by HertzFlow.</div>
         </div>
         <div className="assumptions">
-          Assumptions: {inp.normalFeeBps} bps fees each way (docs 4–6) · {fmtSigned(inp.fundingRatePctPerHour, 4)}%/h funding ({inp.fundingRatePctPerHour === DEFAULT_INPUTS.fundingRatePctPerHour ? "illustrative; use the live 1h net rate" : "your input"}) · profit share on gross directional PnL · price impact{inp.rebateEnabled ? "" : " and loss rebate"} omitted · leverage ranges and Hyper min size are docs examples (market-specific).
+          Assumptions: {inp.normalFeeBps} bps fees each way (docs 4–6) · {fmtSigned(inp.fundingRatePctPerHour, 4)}%/h funding ({inp.fundingRatePctPerHour === DEFAULT_INPUTS.fundingRatePctPerHour ? "illustrative; use the live 1h net rate" : "your input"}) · profit share on gross directional PnL · price impact{inp.rebateEnabled ? "" : " and loss rebate"} omitted · Normal cap and Hyper min size are docs examples; Hyper max and the slider follow the live 95x badge (market-specific).
         </div>
       </footer>
     </div>

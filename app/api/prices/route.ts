@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
+import { filterTradedPrices } from "@/lib/markets";
 
 // Public HertzFlow Oracle API (no auth). Docs: https://hertzflow.gitbook.io/hertzflow-docs/tech-docs/api
 // Response shape: { data: { prices: [{ symbol, bsc_token_addr, price: "string", timestamp: unixSeconds }] } }
+// The feed lists many symbols; we keep only the pairs HertzFlow currently trades (see lib/markets.ts).
 const ORACLE_URL = "https://oracle-aggregator.hertzflow.xyz/api/v1/latestPrice?get_all=true";
 const TTL_MS = 10_000;
 
@@ -26,10 +28,11 @@ async function load(): Promise<Payload> {
   const json = (await res.json()) as { data?: { prices?: Array<{ symbol?: unknown; price?: unknown; timestamp?: unknown }> } };
   const rows = json?.data?.prices;
   if (!Array.isArray(rows)) throw new Error("Unexpected oracle response shape");
-  const prices: PriceRow[] = rows
-    .map((r) => ({ symbol: String(r.symbol ?? ""), price: Number(r.price), timestamp: Number(r.timestamp) }))
-    .filter((r) => r.symbol && isFinite(r.price) && r.price > 0)
-    .sort((a, b) => a.symbol.localeCompare(b.symbol));
+  const prices: PriceRow[] = filterTradedPrices(
+    rows
+      .map((r) => ({ symbol: String(r.symbol ?? ""), price: Number(r.price), timestamp: Number(r.timestamp) }))
+      .filter((r) => r.symbol && isFinite(r.price) && r.price > 0),
+  );
   return { prices, fetchedAt: Date.now(), source: "HertzFlow Oracle" };
 }
 
