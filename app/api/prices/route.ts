@@ -1,19 +1,17 @@
 import { NextResponse } from "next/server";
-import { filterTradedPrices } from "@/lib/markets";
+import { filterTradedPrices, type MarketQuote } from "@/lib/markets";
+import { fetchAllRefChanges } from "@/lib/refQuotes";
 
 // Public HertzFlow Oracle API (no auth). Docs: https://hertzflow.gitbook.io/hertzflow-docs/tech-docs/api
 // Response shape: { data: { prices: [{ symbol, bsc_token_addr, price: "string", timestamp: unixSeconds }] } }
 // The feed lists many symbols; we keep only the pairs HertzFlow currently trades (see lib/markets.ts).
+// 5m / 1h / 24h percent changes are reference values (Binance / Yahoo gold), not the oracle.
 const ORACLE_URL = "https://oracle-aggregator.hertzflow.xyz/api/v1/latestPrice?get_all=true";
 const TTL_MS = 10_000;
 
 export const dynamic = "force-dynamic";
 
-export interface PriceRow {
-  symbol: string;
-  price: number;
-  timestamp: number; // unix seconds
-}
+export type PriceRow = MarketQuote;
 interface Payload {
   prices: PriceRow[];
   fetchedAt: number; // ms
@@ -33,6 +31,18 @@ async function load(): Promise<Payload> {
       .map((r) => ({ symbol: String(r.symbol ?? ""), price: Number(r.price), timestamp: Number(r.timestamp) }))
       .filter((r) => r.symbol && isFinite(r.price) && r.price > 0),
   );
+  try {
+    const changes = await fetchAllRefChanges();
+    for (const p of prices) {
+      const c = changes[p.symbol as keyof typeof changes];
+      if (!c) continue;
+      p.change24hPct = c.change24hPct;
+      p.change5mPct = c.change5mPct;
+      p.change1hPct = c.change1hPct;
+    }
+  } catch {
+    /* ticker still works with oracle prices alone */
+  }
   return { prices, fetchedAt: Date.now(), source: "HertzFlow Oracle" };
 }
 

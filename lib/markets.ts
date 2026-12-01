@@ -11,6 +11,17 @@ export const TRADED_MARKETS = [
 ] as const;
 
 export type TradedMarket = (typeof TRADED_MARKETS)[number];
+
+/** Live quote used by the ticker, planner and alerts. Change fields come from reference venues. */
+export interface MarketQuote {
+  symbol: string;
+  price: number;
+  timestamp: number; // unix seconds
+  change24hPct?: number | null;
+  change5mPct?: number | null;
+  change1hPct?: number | null;
+}
+
 export type TradedSymbol = TradedMarket["symbol"];
 export type MarketCategory = TradedMarket["category"];
 

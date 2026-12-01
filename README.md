@@ -13,12 +13,13 @@ Before you open a trade, it shows you whether **Normal** mode or **Hyper Lev** m
 
 ## What it does
 
-- **Live prices** for the 4 markets HertzFlow currently trades (BTC/USD, ETH/USD, BNB/USD, XAU/USD), filtered from the Oracle feed, refreshed every 15 seconds, with the oracle time shown in Africa/Lagos time. Add a pair in `lib/markets.ts` when HertzFlow lists a new one.
+- **Live prices** for the 4 markets HertzFlow currently trades (BTC/USD, ETH/USD, BNB/USD, XAU/USD), filtered from the Oracle feed, refreshed every 15 seconds, with the oracle time shown in Africa/Lagos time. A **live ticker** under the header shows each price and its 24h change. Add a pair in `lib/markets.ts` when HertzFlow lists a new one.
 - **Searchable market picker** grouped as Crypto and Commodities, Long/Short, collateral, a leverage slider (1.1x to 95x), and an expected move as a % or as a target price.
 - **Live price chart** for the selected pair, with Entry, Target, Take profit, Stop loss and Liquidation lines. Crypto candles come from Binance (BTCUSDT, ETHUSDT, BNBUSDT). Gold uses COMEX futures (Yahoo GC=F), with Binance PAXGUSDT as a fallback. These are reference candles, not the HertzFlow oracle.
 - **PnL across prices** chart, so you can see how Normal and Hyper Lev would net if price moves.
 - **Risk / reward** ratio, and a **size-from-risk** calculator (set how many USDT you can lose if the stop hits, and FlowPlan fills in the collateral).
 - **Saved plans** on this device (they stay in your browser) and a **share link** or text summary of the current setup.
+- **Market alerts** — set a price (above or below), get a ping when a market makes a big move (5 minutes or 1 hour, with a cooldown), or when price gets close to your plan's take profit, stop loss or liquidation. Alerts are saved on this device. You can turn on browser pop-ups (they work while the FlowPlan tab is open, even in the background) plus an in-app banner and optional sound. Phones and Pi Browser may only show the banner. Closing the tab stops the pings; this is not a push-notification service.
 - **Hertz AI** — an optional chat assistant in the corner. It can answer questions about your current plan, HertzFlow, leverage, Hyper Lev and risk. It needs an `OPENAI_API_KEY` in Vercel (or a compatible provider). If the key is missing, the chat shows a friendly “isn’t configured yet” message. This is not financial advice.
 - **Hold time and a funding/borrow rate** (%/hour, editable) for the holding cost.
 - **Stop loss and take profit** as PnL % of collateral.
@@ -151,7 +152,7 @@ The live HertzFlow trade panel shows a **95x** max on the current markets, so th
 
 ```
 app/
-  api/prices/route.ts   Server route: fetches the HertzFlow Oracle (10s cache)
+  api/prices/route.ts   Server route: HertzFlow Oracle + 5m/1h/24h reference changes (10s cache)
   api/candles/route.ts  Server route: reference candles (Binance / gold)
   api/ai/route.ts      Hertz AI chat (needs OPENAI_API_KEY; never commit keys)
   layout.tsx            Page title, social preview metadata
@@ -160,6 +161,9 @@ app/
   icon.png, apple-icon.png, opengraph-image.png, twitter-image.png
 components/
   Planner.tsx           The planner UI
+  MarketTicker.tsx      Live price strip (price + 24h change)
+  AlertsPanel.tsx       Alerts drawer, permission button, history, toasts
+  useMarketAlerts.ts    Alert engine hook (localStorage + Notification API)
   PriceChart.tsx        Live candlestick chart (lightweight-charts)
   PayoffChart.tsx       PnL across prices
   PlanJournal.tsx       Saved plans + share link
@@ -170,9 +174,11 @@ lib/
   calc.ts               All the trading math (pure functions)
   markets.ts            The 4 traded pairs (edit this list to add a market)
   plan.ts               Share-link encode/decode and journal storage
+  alerts.ts             Alert-trigger rules and storage (pure functions)
+  refQuotes.ts          5m / 1h / 24h reference percent changes
   ai.ts                 Hertz AI prompt and input sanitizers
   wallet.ts             BSC chain + USDT balance helpers (viem)
-tests/calc.test.ts      Unit tests
+tests/                  Unit tests (math + alert triggers)
 public/                 Logo + fonts
 ```
 

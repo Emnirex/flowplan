@@ -5,7 +5,7 @@ import {
   fmtLev, fmtNum, fmtPct, fmtPrice, fmtSigned, movePctToPrice, payoffSeries, pnlPctToMovePct, riskReward,
   targetToMovePct, tierIndexForRoi, type Check, type Inputs, type ModeResult, type Side,
 } from "@/lib/calc";
-import { DEFAULT_MARKET, TRADED_MARKETS, filterTradedPrices, type CandleInterval } from "@/lib/markets";
+import { DEFAULT_MARKET, TRADED_MARKETS, filterTradedPrices, type CandleInterval, type MarketQuote } from "@/lib/markets";
 import { BSC_CHAIN_ID, shortAddr } from "@/lib/wallet";
 import type { ShareablePlan } from "@/lib/plan";
 import NumInput from "./NumInput";
@@ -15,9 +15,11 @@ import PriceChart, { type Candle } from "./PriceChart";
 import PayoffChart from "./PayoffChart";
 import PlanJournal, { planFromSearch } from "./PlanJournal";
 import HertzAI from "./HertzAI";
+import MarketTicker from "./MarketTicker";
+import AlertsPanel, { AlertsButton, AlertToasts } from "./AlertsPanel";
+import { useMarketAlerts } from "./useMarketAlerts";
 import type { AiPlanContext } from "@/lib/ai";
-
-interface PriceRow { symbol: string; price: number; timestamp: number }
+import type { PlanSnapshot } from "@/lib/alerts";
 
 const HERTZFLOW = DOCS.app;
 const ext = { target: "_blank", rel: "noopener noreferrer" } as const;
@@ -53,7 +55,7 @@ export default function Planner() {
   const [walletOpen, setWalletOpen] = useState(false);
 
   /* ---------- prices ---------- */
-  const [prices, setPrices] = useState<PriceRow[]>([]);
+  const [prices, setPrices] = useState<MarketQuote[]>([]);
   const [priceErr, setPriceErr] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
   const [symbol, setSymbol] = useState<string>(DEFAULT_MARKET);
@@ -157,6 +159,12 @@ export default function Planner() {
     normalNet: normal.netPnl,
     hyperNet: hyper.netPnl,
   }), [symbol, inp.side, inp.leverage, inp.collateral, entry, moveSigned, inp.slPnlPct, inp.tpPnlPct, slPx, tpPx, liqPx, targetPx, size, rr.ratio, normal.netPnl, hyper.netPnl]);
+
+  const alertPlan: PlanSnapshot = useMemo(
+    () => ({ symbol, levels: { entry, tp: tpPx, sl: slPx, liq: liqPx } }),
+    [symbol, entry, tpPx, slPx, liqPx],
+  );
+  const alerts = useMarketAlerts(prices, alertPlan);
 
   const exitNote =
     normal.exitReason === "tp" ? `Your expected move reaches your TP, so the exit is capped at +${fmtNum(inp.tpPnlPct ?? 0, 2)}% PnL.`
@@ -311,6 +319,8 @@ export default function Planner() {
           ) : (
             <div className={`pill ${stale || priceErr ? "err" : "live"}`}><span className="dot" /> {stale || priceErr ? "Oracle stale" : "Oracle live"} · {symbol}</div>
           )}
+          <div className="head-tools">
+            <AlertsButton count={alerts.armedCount} open={alerts.open} onClick={alerts.toggle} />
           <div className="wallet-menu">
             {wallet.status === "connected" && wallet.address ? (
               <button className="btn-wallet" onClick={() => setWalletOpen((o) => !o)} aria-expanded={walletOpen}>
@@ -339,6 +349,7 @@ export default function Planner() {
               </div>
             )}
           </div>
+          </div>
           <a className="btn-trade" href={HERTZFLOW} {...ext}>Trade on HertzFlow →</a>
         </div>
         <div className="mobile-status">
@@ -346,6 +357,8 @@ export default function Planner() {
           <span>Hertzflow Africa · <span style={{ fontFamily: "var(--mono)", color: priceErr || stale ? "var(--loss)" : "var(--long)" }}>{priceErr && !prices.length ? "oracle offline" : prices.length ? (stale || priceErr ? "● stale" : "● live") : "loading…"}</span></span>
         </div>
       </header>
+
+      <MarketTicker quotes={prices} selected={symbol} onSelect={setSymbol} stale={stale} error={priceErr} />
 
       <div className="metrics" aria-label="Plan snapshot">
         <div><span>Position</span><b>{fmtNum(size, 0)} USDT</b><small>{fmtNum(inp.collateral, 0)} × {fmtLev(inp.leverage)}</small></div>
@@ -711,6 +724,8 @@ export default function Planner() {
           Assumptions: {inp.normalFeeBps} bps fees each way (docs 4–6) · {fmtSigned(inp.fundingRatePctPerHour, 4)}%/h funding ({inp.fundingRatePctPerHour === DEFAULT_INPUTS.fundingRatePctPerHour ? "illustrative; use the live 1h net rate" : "your input"}) · profit share on gross directional PnL · price impact{inp.rebateEnabled ? "" : " and loss rebate"} omitted · Normal cap and Hyper min size are docs examples; Hyper max and the slider follow the live 95x badge (market-specific). Price charts are reference candles (Binance or COMEX gold), not the HertzFlow oracle.
         </div>
       </footer>
+      {alerts.open && <AlertsPanel api={alerts} symbol={symbol} />}
+      <AlertToasts toasts={alerts.toasts} onDismiss={alerts.dismissToast} panelOpen={alerts.open} />
       <HertzAI plan={aiPlan} />
     </div>
   );
