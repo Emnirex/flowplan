@@ -55,9 +55,9 @@ export function AlertToasts({ toasts, onDismiss, panelOpen }: { toasts: AlertHis
 
 export function AlertsButton({ count, open, onClick }: { count: number; open: boolean; onClick: () => void }) {
   return (
-    <button type="button" className={`btn-alerts ${open ? "on" : ""}`} onClick={onClick} aria-expanded={open} aria-controls="alerts-panel">
+    <button type="button" className={`btn-alerts bell-only ${open ? "on" : ""}`} onClick={onClick} aria-expanded={open} aria-controls="alerts-panel" aria-label="Alerts">
       <span className="bell" aria-hidden="true">⌁</span>
-      Alerts
+      <span className="btn-alerts-label">Alerts</span>
       {count > 0 && <span className="alerts-count">{count}</span>}
     </button>
   );
@@ -70,7 +70,7 @@ const COOLDOWNS: { label: string; ms: number }[] = [
   { label: "60 min", ms: 60 * 60 * 1000 },
 ];
 
-export default function AlertsPanel({ api, symbol }: { api: AlertsApi; symbol: string }) {
+export default function AlertsPanel({ api, symbol, embedded }: { api: AlertsApi; symbol: string; embedded?: boolean }) {
   const { state, permission, requestPermission, addPriceAlert, removePriceAlert, rearmPriceAlert, togglePriceAlert,
     setBigMove, setPlanAlerts, rearmPlanLevel, setSound, clearHistory, testPing, setOpen } = api;
   const [newSymbol, setNewSymbol] = useState(symbol || DEFAULT_MARKET);
@@ -90,15 +90,15 @@ export default function AlertsPanel({ api, symbol }: { api: AlertsApi; symbol: s
   };
 
   return (
-    <div className="alerts-root">
-      <button type="button" className="alerts-backdrop" aria-label="Close alerts" onClick={() => setOpen(false)} />
-      <section className="alerts-panel" id="alerts-panel" role="dialog" aria-label="Market alerts">
+    <div className={`alerts-root ${embedded ? "embedded" : ""}`}>
+      {!embedded && <button type="button" className="alerts-backdrop" aria-label="Close alerts" onClick={() => setOpen(false)} />}
+      <section className={`alerts-panel ${embedded ? "embedded" : ""}`} id={embedded ? "alerts-dock" : "alerts-panel"} role={embedded ? "region" : "dialog"} aria-label="Market alerts">
         <header className="alerts-head">
           <div>
             <div className="alerts-name">Alerts</div>
             <div className="alerts-sub">Get a ping when price hits a level you set</div>
           </div>
-          <button type="button" className="ai-close" onClick={() => setOpen(false)} aria-label="Close alerts">✕</button>
+          {!embedded && <button type="button" className="ai-close" onClick={() => setOpen(false)} aria-label="Close alerts">✕</button>}
         </header>
 
         <div className="alerts-body">

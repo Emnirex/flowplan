@@ -1,15 +1,19 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { fmtLev, fmtNum, type Inputs } from "@/lib/calc";
 import { decodeSharePlan, encodeSharePlan, loadJournal, newPlanId, persistJournal, type SavedPlan, type ShareablePlan } from "@/lib/plan";
 
 export default function PlanJournal({
-  current, onLoad,
+  current, onLoad, reloadToken = 0,
 }: {
   current: ShareablePlan;
   onLoad: (plan: ShareablePlan) => void;
+  reloadToken?: number;
 }) {
   const [plans, setPlans] = useState<SavedPlan[]>(() => (typeof window === "undefined" ? [] : loadJournal()));
+  useEffect(() => {
+    setPlans(loadJournal());
+  }, [reloadToken]);
   const [name, setName] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const shareUrl = useMemo(() => {

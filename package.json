@@ -1,6 +1,6 @@
 {
   "name": "flowplan",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "FlowPlan - a community trade planner for HertzFlow (Normal vs Hyper Lev). Not official.",
   "scripts": {

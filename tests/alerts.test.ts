@@ -3,7 +3,7 @@ import {
   DEFAULT_ALERT_STATE, MAX_HISTORY, didPriceCross, evaluateAlerts, isNearLevel, planLevelsHit,
   shouldFireBigMove, type AlertState, type MarketTick, type PlanSnapshot, type PriceAlert,
 } from "../lib/alerts";
-import { changeOverWindow, changesFromCandles } from "../lib/refQuotes";
+import { changeOverWindow, changesFromCandles, rangeFromCandles } from "../lib/refQuotes";
 
 const alert = (o: Partial<PriceAlert> = {}): PriceAlert => ({
   id: "a1",
@@ -247,5 +247,16 @@ describe("changeOverWindow", () => {
     expect(c.change5mPct).toBeCloseTo((240 - 230) / 230 * 100, 6);
     expect(c.change1hPct).toBeCloseTo((240 - 220) / 220 * 100, 6);
     expect(c.change24hPct).toBeCloseTo((240 - 200) / 200 * 100, 6);
+    expect(c.high24h).toBe(240);
+    expect(c.low24h).toBe(200);
+  });
+  it("takes 24h high and low from candle highs and lows", () => {
+    const day = [
+      { time: now - 86400, close: 200, high: 210, low: 190 },
+      { time: now - 3600, close: 220, high: 250, low: 215 },
+      { time: now, close: 240, high: 245, low: 230 },
+    ];
+    expect(rangeFromCandles(day, now)).toEqual({ high: 250, low: 190 });
+    expect(rangeFromCandles([], now)).toEqual({ high: null, low: null });
   });
 });

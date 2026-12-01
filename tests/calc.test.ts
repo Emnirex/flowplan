@@ -3,7 +3,7 @@ import {
   DEFAULT_INPUTS, Inputs, RULES, approxLiqDistancePct, approxLiqPrice, collateralFromRisk, compare, computeMode,
   keepFraction, movePctToPrice, payoffSeries, riskReward, targetToMovePct, tierIndexForRoi, resolveExit,
 } from "../lib/calc";
-import { DEFAULT_MARKET, TRADED_SYMBOLS, TRADINGVIEW_SYMBOL, filterTradedPrices, tradingViewHref, tradingViewSymbol } from "../lib/markets";
+import { DEFAULT_MARKET, TRADED_SYMBOLS, TRADINGVIEW_SYMBOL, filterTradedPrices, fmtCompact, hertzflowTradeHref, marketBase, tradingViewHref, tradingViewSymbol } from "../lib/markets";
 import { decodeSharePlan, encodeSharePlan } from "../lib/plan";
 import { buildSystemPrompt, formatPlanContext, sanitizeMessages, sanitizePlan } from "../lib/ai";
 
@@ -284,5 +284,20 @@ describe("Hertz AI prompt and sanitizers", () => {
     expect(msgs).toHaveLength(3);
     expect(msgs[0]).toEqual({ role: "user", content: "hello" });
     expect(msgs[2].content).toHaveLength(2000);
+  });
+});
+
+
+describe("trade page helpers", () => {
+  it("builds the official HertzFlow trade URL", () => {
+    expect(hertzflowTradeHref("BTC/USD")).toBe("https://www.hertzflow.xyz/trade/credit:BTC-USD");
+    expect(hertzflowTradeHref("ETH/USD")).toBe("https://www.hertzflow.xyz/trade/credit:ETH-USD");
+    expect(hertzflowTradeHref("unknown")).toBe("https://www.hertzflow.xyz/trade/credit:BTC-USD");
+  });
+  it("formats compact volume and market base names", () => {
+    expect(fmtCompact(1_250_000_000)).toBe("1.25B");
+    expect(fmtCompact(4_200_000)).toBe("4.20M");
+    expect(fmtCompact(1500)).toBe("1.5K");
+    expect(marketBase("XAU/USD")).toBe("XAU");
   });
 });

@@ -20,6 +20,10 @@ export interface MarketQuote {
   change24hPct?: number | null;
   change5mPct?: number | null;
   change1hPct?: number | null;
+  /** Reference 24h high / low / quote volume (Binance or COMEX gold). Not HertzFlow liquidity. */
+  high24h?: number | null;
+  low24h?: number | null;
+  volume24h?: number | null;
 }
 
 export type TradedSymbol = TradedMarket["symbol"];
@@ -79,4 +83,37 @@ export function tradingViewSymbol(symbol: string): string {
 export function tradingViewHref(symbol: string): string {
   const tv = tradingViewSymbol(symbol).replace(":", "-");
   return `https://www.tradingview.com/symbols/${tv}/`;
+}
+
+/** Official HertzFlow trade page for a pair (credit market). */
+export function hertzflowTradeHref(symbol: string): string {
+  const pair = (isTradedSymbol(symbol) ? symbol : DEFAULT_MARKET).replace("/", "-");
+  return `https://www.hertzflow.xyz/trade/credit:${pair}`;
+}
+
+/** Base asset label, e.g. BTC from BTC/USD. */
+export function marketBase(symbol: string): string {
+  return symbol.split("/")[0] ?? symbol;
+}
+
+/** Simple letter-avatar colors (not official HertzFlow icons). */
+export const MARKET_AVATAR: Record<TradedSymbol, { bg: string; fg: string }> = {
+  "BTC/USD": { bg: "#f7931a", fg: "#1a0e00" },
+  "ETH/USD": { bg: "#627eea", fg: "#fff" },
+  "BNB/USD": { bg: "#f3ba2f", fg: "#1a1400" },
+  "XAU/USD": { bg: "#c9a227", fg: "#1a1400" },
+};
+
+export function marketAvatar(symbol: string): { bg: string; fg: string } {
+  return isTradedSymbol(symbol) ? MARKET_AVATAR[symbol] : { bg: "#16242a", fg: "#fff" };
+}
+
+/** Compact volume / large numbers, e.g. 1.25B. */
+export function fmtCompact(n: number, dp = 2): string {
+  const abs = Math.abs(n);
+  const sign = n < 0 ? "-" : "";
+  if (abs >= 1e9) return `${sign}${(abs / 1e9).toFixed(dp)}B`;
+  if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(dp)}M`;
+  if (abs >= 1e3) return `${sign}${(abs / 1e3).toFixed(1)}K`;
+  return `${sign}${abs.toFixed(abs >= 100 ? 0 : 2)}`;
 }

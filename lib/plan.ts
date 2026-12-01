@@ -2,7 +2,7 @@
  * Share-link encoding and the saved-plans journal (localStorage).
  * Encode/decode are pure and unit-tested. Storage helpers are browser-only.
  */
-import { DEFAULT_INPUTS, type Inputs } from "./calc";
+import { DEFAULT_INPUTS, fmtLev, type Inputs } from "./calc";
 import { DEFAULT_MARKET, isTradedSymbol } from "./markets";
 
 export const JOURNAL_KEY = "flowplan.journal.v1";
@@ -100,4 +100,23 @@ export function persistJournal(plans: SavedPlan[]): void {
 
 export function newPlanId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function defaultPlanName(plan: ShareablePlan): string {
+  return `${plan.symbol} ${fmtLev(plan.inputs.leverage)} ${plan.inputs.side}`;
+}
+
+/** Save the current setup to the on-device journal (newest first, cap 40). */
+export function savePlanToJournal(current: ShareablePlan, name?: string): SavedPlan {
+  const list = loadJournal();
+  const label = (name ?? "").trim() || defaultPlanName(current);
+  const next: SavedPlan = {
+    ...current,
+    id: newPlanId(),
+    name: label,
+    savedAt: Date.now(),
+    inputs: { ...current.inputs },
+  };
+  persistJournal([next, ...list].slice(0, 40));
+  return next;
 }

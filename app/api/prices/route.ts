@@ -5,7 +5,8 @@ import { fetchAllRefChanges } from "@/lib/refQuotes";
 // Public HertzFlow Oracle API (no auth). Docs: https://hertzflow.gitbook.io/hertzflow-docs/tech-docs/api
 // Response shape: { data: { prices: [{ symbol, bsc_token_addr, price: "string", timestamp: unixSeconds }] } }
 // The feed lists many symbols; we keep only the pairs HertzFlow currently trades (see lib/markets.ts).
-// 5m / 1h / 24h percent changes are reference values (Binance / Yahoo gold), not the oracle.
+// 5m / 1h / 24h percent changes and 24h high / low / volume are reference values (Binance / Yahoo gold), not the oracle.
+// Volume is Binance quote volume (USDT) for crypto; gold volume may be missing. Not HertzFlow liquidity or open interest.
 const ORACLE_URL = "https://oracle-aggregator.hertzflow.xyz/api/v1/latestPrice?get_all=true";
 const TTL_MS = 10_000;
 
@@ -39,6 +40,9 @@ async function load(): Promise<Payload> {
       p.change24hPct = c.change24hPct;
       p.change5mPct = c.change5mPct;
       p.change1hPct = c.change1hPct;
+      p.high24h = c.high24h;
+      p.low24h = c.low24h;
+      p.volume24h = c.volume24h;
     }
   } catch {
     /* ticker still works with oracle prices alone */

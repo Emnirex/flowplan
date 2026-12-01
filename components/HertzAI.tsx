@@ -8,13 +8,18 @@ const SUGGESTIONS = [
   "What does the 95x cap mean?",
 ];
 
-export default function HertzAI({ plan }: { plan: AiPlanContext }) {
+export default function HertzAI({ plan, openSignal = 0 }: { plan: AiPlanContext; openSignal?: number }) {
   const [open, setOpen] = useState(false);
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (openSignal > 0) setOpen(true);
+  }, [openSignal]);
+
   const scroller = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
