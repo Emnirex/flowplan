@@ -61,7 +61,7 @@ export default function OrderTicket({
   onSave: () => void;
 }) {
   const [tpslOn, setTpslOn] = useState(inp.slPnlPct != null || inp.tpPnlPct != null);
-  const [detailsOpen, setDetailsOpen] = useState(true);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const trade = hertzflowTradeHref(symbol);
   const isLong = inp.side === "long";
 
@@ -186,11 +186,11 @@ export default function OrderTicket({
         )}
       </div>
 
-      <div className="ticket-field risk-mini">
-        <div className="field-label">
+      <details className="ticket-field risk-mini">
+        <summary className="field-label">
           <span>Size from risk <Tip text="Sets your collateral so that if the stop loss is hit you lose about this much USDT (before fees). Formula: collateral = risk ÷ |SL %|." /></span>
           {rr.ratio != null ? <span className="rr-pill">{fmtNum(rr.ratio, 2)}R</span> : <span className="rr-pill warn">Needs SL</span>}
-        </div>
+        </summary>
         <div className="row-apply">
           <div className="box" style={{ flex: 1, minWidth: 0 }}>
             <NumInput ariaLabel="USDT to risk if stop loss hits" value={riskUsdt} allowEmpty placeholder="risk"
@@ -201,13 +201,13 @@ export default function OrderTicket({
             Apply {suggestedCol != null ? fmtNum(suggestedCol, 2) : "—"}
           </button>
         </div>
-      </div>
+      </details>
 
       <div className="ticket-actions">
         <button type="button" className="btn-save" onClick={onSave}>Save plan</button>
         <a className="btn-open-hf" href={trade} {...ext}>Open on HertzFlow ↗</a>
         {saveMsg && <div className="pxs">{saveMsg}</div>}
-        <p className="ticket-never">FlowPlan never places trades. This only saves the plan on this device.</p>
+        <p className="ticket-never">Never places trades · saves on this device only</p>
       </div>
 
       <div className="order-details">

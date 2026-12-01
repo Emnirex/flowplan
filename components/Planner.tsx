@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_INPUTS, DOCS, approxLiqDistancePct, approxLiqPrice, collateralFromRisk, compare,
-  fmtNum, fmtPct, fmtPrice, fmtSigned, movePctToPrice, payoffSeries, pnlPctToMovePct, riskReward,
+  computeMode, fmtNum, fmtPct, fmtPrice, fmtSigned, movePctToPrice, payoffSeries, pnlPctToMovePct, riskReward,
   targetToMovePct, tierIndexForRoi, type Inputs, type Mode,
 } from "@/lib/calc";
 import { DEFAULT_MARKET, filterTradedPrices, type CandleInterval, type MarketQuote } from "@/lib/markets";
@@ -17,7 +17,7 @@ import HertzAI from "./HertzAI";
 import MarketTicker from "./MarketTicker";
 import MarketHeader from "./MarketHeader";
 import OrderTicket from "./OrderTicket";
-import PlanResults from "./PlanResults";
+import PlanResults, { ResultsStrip } from "./PlanResults";
 import HowItWorks from "./HowItWorks";
 import AlertsPanel, { AlertsButton, AlertToasts } from "./AlertsPanel";
 import { useMarketAlerts } from "./useMarketAlerts";
@@ -202,7 +202,7 @@ export default function Planner() {
 
   const goDock = (tab: DockTab) => {
     setDock(tab);
-    if (tab !== "alerts") {
+    if (tab !== "alerts" && typeof window !== "undefined" && window.matchMedia("(max-width: 1020px)").matches) {
       requestAnimationFrame(() => dockRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     }
   };
@@ -226,6 +226,18 @@ export default function Planner() {
   const fundingLabel = `${fmtSigned(inp.fundingRatePctPerHour, 4)}%/h`;
   const liveState: "ok" | "err" | "load" = priceErr && !prices.length ? "err" : !prices.length ? "load" : stale || priceErr ? "err" : "ok";
   const liveText = liveState === "load" ? "Connecting" : liveState === "err" ? (prices.length ? "Stale" : "Offline") : "Online";
+
+  const tpIsMove = tpMove == null;
+  const tpNormal = useMemo(
+    () => (tpMove == null ? normal : computeMode(effInputs, "normal", tpMove)),
+    [effInputs, tpMove, normal],
+  );
+  const tpHyper = useMemo(
+    () => (tpMove == null ? hyper : computeMode(effInputs, "hyper", tpMove)),
+    [effInputs, tpMove, hyper],
+  );
+  const stripProps = { v, exitNote, tpNormal, tpHyper, slNormal: slNormal ?? null, slHyper: slHyper ?? null, liqPx, rr, tpIsMove };
+
   const change24 = row?.change24hPct ?? chg;
 
   return (
@@ -290,6 +302,7 @@ export default function Planner() {
         fundingLabel={fundingLabel}
       />
 
+      <div className="pro-workspace">
       <div className="pro-main">
         <div className="pro-chart">
           <ChartSection
@@ -332,6 +345,10 @@ export default function Planner() {
           saveMsg={saveMsg}
           onSave={savePlan}
         />
+        <aside className="pro-rail" aria-label="Plan snapshot">
+          <ResultsStrip {...stripProps} />
+          <button type="button" className="rail-more" onClick={() => setDock("results")}>Full comparison</button>
+        </aside>
       </div>
 
       <section className="pro-dock" ref={dockRef} aria-label="Plan workspace">
@@ -365,6 +382,10 @@ export default function Planner() {
               slNormal={slNormal ?? null}
               slHyper={slHyper ?? null}
               liqDist={liqDist}
+              tpNormal={tpNormal}
+              tpHyper={tpHyper}
+              rr={rr}
+              tpIsMove={tpIsMove}
             />
           )}
           {dock === "plans" && <PlanJournal current={shareable} onLoad={loadPlan} reloadToken={journalRev} />}
@@ -400,6 +421,7 @@ export default function Planner() {
           )}
         </div>
       </section>
+      </div>
 
       <footer className="ftr pro-ftr">
         <div className="ftr-top">

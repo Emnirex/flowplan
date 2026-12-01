@@ -1,7 +1,7 @@
 "use client";
 import {
   DOCS, PROFIT_TIERS, RULES, fmtLev, fmtNum, fmtPct, fmtPrice, fmtSigned,
-  type Check, type Inputs, type ModeResult, type Verdict,
+  type Check, type Inputs, type ModeResult, type RiskReward, type Verdict,
 } from "@/lib/calc";
 import { hertzflowTradeHref } from "@/lib/markets";
 import Tip from "./Tip";
@@ -11,6 +11,54 @@ import type { PayoffPoint } from "@/lib/calc";
 import type { Side } from "@/lib/calc";
 
 const ext = { target: "_blank", rel: "noopener noreferrer" } as const;
+
+
+export function ResultsStrip({
+  v, exitNote, tpNormal, tpHyper, slNormal, slHyper, liqPx, rr, tpIsMove,
+}: {
+  v: Verdict;
+  exitNote?: string | null;
+  tpNormal: ModeResult;
+  tpHyper: ModeResult;
+  slNormal: ModeResult | null;
+  slHyper: ModeResult | null;
+  liqPx: number | null;
+  rr: RiskReward;
+  tpIsMove: boolean;
+}) {
+  const tpLabel = tpIsMove ? "PnL at move" : "PnL at TP";
+  const cell = (label: string, value: string, tone?: "pos" | "neg" | "dim") => (
+    <div className="rs-cell">
+      <span>{label}</span>
+      <b className={tone === "pos" ? "pos-t" : tone === "neg" ? "neg-t" : tone === "dim" ? "dim-t" : ""}>{value}</b>
+    </div>
+  );
+  const pnl = (r: ModeResult | null) => {
+    if (!r) return { text: "—", tone: "dim" as const };
+    return { text: `${fmtSigned(r.netPnl)} USDT`, tone: (r.netPnl >= 0 ? "pos" : "neg") as "pos" | "neg" };
+  };
+  const nTp = pnl(tpNormal);
+  const hTp = pnl(tpHyper);
+  const nSl = pnl(slNormal);
+  const hSl = pnl(slHyper);
+  return (
+    <div className="results-strip" aria-label="Plan results summary">
+      <div className={`rs-verdict ${v.hyperBlocked && v.winner === "hyper" ? "blocked" : ""}`}>
+        <strong>{v.headline}</strong>
+        <span>{v.reason}</span>
+        {exitNote ? <span>{exitNote}</span> : null}
+      </div>
+      <div className="rs-grid">
+        {cell(`${tpLabel} · Normal`, nTp.text, nTp.tone)}
+        {cell(`${tpLabel} · Hyper`, hTp.text, hTp.tone)}
+        {cell("PnL at SL · Normal", nSl.text, nSl.tone)}
+        {cell("PnL at SL · Hyper", hSl.text, hSl.tone)}
+        {cell("Liq. price", liqPx != null ? `$${fmtPrice(liqPx)}` : "—")}
+        {cell("R:R", rr.ratio != null ? `${fmtNum(rr.ratio, 2)}R${rr.rewardSource === "tp" ? " to TP" : " to move"}` : "Needs SL", rr.ratio == null ? "dim" : undefined)}
+      </div>
+    </div>
+  );
+}
 
 function ModeCard({ r, inp, winner, curTier }: { r: ModeResult; inp: Inputs; winner: Verdict["winner"]; curTier: number }) {
   const isN = r.mode === "normal";
@@ -103,6 +151,7 @@ function ModeCard({ r, inp, winner, curTier }: { r: ModeResult; inp: Inputs; win
 export default function PlanResults({
   symbol, inp, size, normal, hyper, v, exitNote, curTier,
   payoff, entry, slPx, tpPx, liqPx, targetPx, slMove, slNormal, slHyper, liqDist,
+  tpNormal, tpHyper, rr, tpIsMove,
 }: {
   symbol: string;
   inp: Inputs;
@@ -122,11 +171,26 @@ export default function PlanResults({
   slNormal: ModeResult | null;
   slHyper: ModeResult | null;
   liqDist: number;
+  tpNormal: ModeResult;
+  tpHyper: ModeResult;
+  rr: RiskReward;
+  tpIsMove: boolean;
 }) {
   const winner = v.winner;
   const trade = hertzflowTradeHref(symbol);
   return (
     <div className="dock-results">
+      <ResultsStrip
+        v={v}
+        exitNote={exitNote}
+        tpNormal={tpNormal}
+        tpHyper={tpHyper}
+        slNormal={slNormal}
+        slHyper={slHyper}
+        liqPx={liqPx}
+        rr={rr}
+        tpIsMove={tpIsMove}
+      />
       <section className={`panel verdict ${v.hyperBlocked && winner === "hyper" ? "blocked" : ""}`} aria-label="Verdict">
         <div className="badge">{v.hyperBlocked && winner === "hyper" ? "Check rules" : winner === "tie" ? "Tie" : "Better choice"}</div>
         <div>
