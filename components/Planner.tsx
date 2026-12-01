@@ -11,7 +11,9 @@ import type { ShareablePlan } from "@/lib/plan";
 import NumInput from "./NumInput";
 import Tip from "./Tip";
 import { useWallet } from "./useWallet";
-import PriceChart, { type Candle } from "./PriceChart";
+import ChartSection from "./ChartSection";
+import SavedAnalyses from "./SavedAnalyses";
+import type { Candle } from "./PriceChart";
 import PayoffChart from "./PayoffChart";
 import PlanJournal, { planFromSearch } from "./PlanJournal";
 import HertzAI from "./HertzAI";
@@ -379,7 +381,7 @@ export default function Planner() {
       </div>
 
       <main className="main">
-        <PriceChart
+        <ChartSection
           symbol={symbol}
           interval={tf}
           onInterval={setTf}
@@ -390,6 +392,21 @@ export default function Planner() {
           error={candleErr}
           stale={candleStale}
           levels={{ entry, tp: tpPx, sl: slPx, liq: liqPx, target: targetPx }}
+        />
+
+        <SavedAnalyses
+          symbol={symbol}
+          interval={tf}
+          plan={shareable}
+          levels={{ entry, tp: tpPx, sl: slPx, liq: liqPx }}
+          onOpen={(a) => {
+            setSymbol(a.symbol);
+            setTf(a.interval);
+            setInp({ ...DEFAULT_INPUTS, ...a.plan.inputs });
+            setMoveMode(a.plan.moveMode);
+            setTarget(a.plan.target);
+            document.querySelector(".chart-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }}
         />
 
         <section className="panel inputs" aria-label="Trade setup">

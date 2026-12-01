@@ -23,8 +23,33 @@ export interface ChartLevels {
 const UP = "#3dd68c";
 const DOWN = "#f07167";
 
+export function PlanLevelsLegend({ levels, showPrices }: { levels: ChartLevels; showPrices?: boolean }) {
+  const items: { key: keyof ChartLevels; label: string; color: string; dash?: boolean }[] = [
+    { key: "entry", label: "Entry", color: "#22d3ee" },
+    { key: "target", label: "Target", color: "#67e8f9", dash: true },
+    { key: "tp", label: "Take profit", color: "#3dd68c" },
+    { key: "sl", label: "Stop loss", color: "#f07167" },
+    { key: "liq", label: "Liquidation", color: "#f5c76b", dash: true },
+  ];
+  return (
+    <div className="chart-legend">
+      {items.map((it) => {
+        const px = levels[it.key];
+        return (
+          <span key={it.key}>
+            <i className={it.dash ? "dash" : ""} style={{ background: it.color, color: it.color }} />
+            {it.label}
+            {showPrices && px != null && px > 0 ? <em className="legend-px">{fmtPrice(px)}</em> : null}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+
 export default function PriceChart({
-  symbol, interval, onInterval, candles, source, change24hPct, loading, error, levels, stale,
+  symbol, interval, onInterval, candles, source, change24hPct, loading, error, levels, stale, embedded,
 }: {
   symbol: string;
   interval: CandleInterval;
@@ -36,6 +61,7 @@ export default function PriceChart({
   error: string | null;
   levels: ChartLevels;
   stale?: boolean;
+  embedded?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -129,6 +155,33 @@ export default function PriceChart({
   const ch = change24hPct;
   const chCls = ch == null ? "" : ch >= 0 ? "pos-t" : "neg-t";
 
+  const tools = (
+    <div className="seg tf" role="group" aria-label="Chart timeframe">
+      {CANDLE_INTERVALS.map((i) => (
+        <button key={i} type="button" className={interval === i ? "on" : ""} onClick={() => onInterval(i)} aria-pressed={interval === i}>
+          {i}
+        </button>
+      ))}
+    </div>
+  );
+
+  const stage = (
+    <div className="chart-stage">
+      <div ref={host} className="chart-canvas" />
+      {(loading && !candles.length) && <div className="chart-msg">Loading candles…</div>}
+      {error && !candles.length && <div className="chart-msg err">Couldn’t load the chart ({error}). The planner still works.</div>}
+    </div>
+  );
+
+  if (embedded) {
+    return (
+      <div className="plan-levels-chart">
+        {tools}
+        {stage}
+      </div>
+    );
+  }
+
   return (
     <section className="panel chart-panel" aria-label={`${symbol} price chart`}>
       <div className="chart-toolbar">
@@ -140,26 +193,10 @@ export default function PriceChart({
             {stale && <span className="neg-t">stale</span>}
           </div>
         </div>
-        <div className="seg tf" role="group" aria-label="Chart timeframe">
-          {CANDLE_INTERVALS.map((i) => (
-            <button key={i} className={interval === i ? "on" : ""} onClick={() => onInterval(i)} aria-pressed={interval === i}>
-              {i}
-            </button>
-          ))}
-        </div>
+        {tools}
       </div>
-      <div className="chart-legend" aria-hidden="true">
-        <span><i style={{ background: "#22d3ee" }} /> Entry</span>
-        <span><i className="dash" style={{ background: "#67e8f9" }} /> Target</span>
-        <span><i style={{ background: "#3dd68c" }} /> Take profit</span>
-        <span><i style={{ background: "#f07167" }} /> Stop loss</span>
-        <span><i className="dash" style={{ background: "#f5c76b" }} /> Liquidation</span>
-      </div>
-      <div className="chart-stage">
-        <div ref={host} className="chart-canvas" />
-        {(loading && !candles.length) && <div className="chart-msg">Loading candles…</div>}
-        {error && !candles.length && <div className="chart-msg err">Couldn’t load the chart ({error}). The planner still works.</div>}
-      </div>
+      <PlanLevelsLegend levels={levels} />
+      {stage}
     </section>
   );
 }

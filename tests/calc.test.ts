@@ -3,7 +3,7 @@ import {
   DEFAULT_INPUTS, Inputs, RULES, approxLiqDistancePct, approxLiqPrice, collateralFromRisk, compare, computeMode,
   keepFraction, movePctToPrice, payoffSeries, riskReward, targetToMovePct, tierIndexForRoi, resolveExit,
 } from "../lib/calc";
-import { DEFAULT_MARKET, TRADED_SYMBOLS, filterTradedPrices } from "../lib/markets";
+import { DEFAULT_MARKET, TRADED_SYMBOLS, TRADINGVIEW_SYMBOL, filterTradedPrices, tradingViewHref, tradingViewSymbol } from "../lib/markets";
 import { decodeSharePlan, encodeSharePlan } from "../lib/plan";
 import { buildSystemPrompt, formatPlanContext, sanitizeMessages, sanitizePlan } from "../lib/ai";
 
@@ -185,6 +185,14 @@ describe("traded markets list", () => {
       { symbol: "ETH/USD", price: 4 },
     ];
     expect(filterTradedPrices(rows).map((r) => r.symbol)).toEqual(["BTC/USD", "ETH/USD", "XAU/USD"]);
+  });
+  it("maps each market to a TradingView symbol", () => {
+    expect(tradingViewSymbol("BTC/USD")).toBe("BINANCE:BTCUSDT");
+    expect(tradingViewSymbol("ETH/USD")).toBe("BINANCE:ETHUSDT");
+    expect(tradingViewSymbol("BNB/USD")).toBe("BINANCE:BNBUSDT");
+    expect(tradingViewSymbol("XAU/USD")).toBe("OANDA:XAUUSD");
+    expect(tradingViewSymbol("DOGE/USD")).toBe(TRADINGVIEW_SYMBOL[DEFAULT_MARKET]);
+    expect(tradingViewHref("ETH/USD")).toBe("https://www.tradingview.com/symbols/BINANCE-ETHUSDT/");
   });
 });
 

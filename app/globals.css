@@ -127,7 +127,7 @@ input, select { font: inherit; color: inherit; }
   display: grid; grid-template-columns: minmax(320px, 400px) minmax(0, 1fr); gap: 16px;
   padding: 14px 24px 28px; width: 100%; max-width: 1440px; margin: 0 auto;
 }
-.chart-panel, .journal-panel { grid-column: 1 / -1; }
+.chart-panel, .journal-panel, .analyses-panel { grid-column: 1 / -1; }
 .results-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .span-2 { grid-column: 1 / -1; }
 
@@ -214,7 +214,52 @@ input, select { font: inherit; color: inherit; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 10px 14px; margin: 8px 0 6px; font-size: 11px; color: var(--muted); font-weight: 600; }
 .chart-legend i { display: inline-block; width: 12px; height: 2px; margin-right: 5px; vertical-align: middle; border-radius: 2px; }
 .chart-legend i.dash { background-image: linear-gradient(90deg, currentColor 60%, transparent 0); background-size: 5px 2px; }
+.legend-px { margin-left: 6px; font-family: var(--mono); font-style: normal; font-weight: 500; color: var(--ink); font-size: 11px; }
+.chart-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.chart-mode button { height: 30px; padding: 0 10px; }
+.mode-short { display: none; }
+.plan-levels-chart { display: flex; flex-direction: column; gap: 8px; }
+.plan-levels-chart .seg.tf { align-self: flex-end; }
 .chart-stage { position: relative; height: 360px; }
+.tv-stage {
+  position: relative; height: 580px; width: 100%;
+  border-radius: 10px; overflow: hidden;
+  background: var(--panel-2); border: 1px solid var(--line);
+}
+.tradingview-widget-container { height: 100%; width: 100%; }
+.tradingview-widget-container iframe { display: block; max-width: 100%; }
+.tradingview-widget-container__widget { height: calc(100% - 28px); width: 100%; }
+.tradingview-widget-copyright {
+  height: 28px; display: flex; align-items: center; justify-content: flex-end; gap: 4px;
+  padding: 0 8px; font-size: 11px; color: var(--dim); font-weight: 500;
+}
+.tradingview-widget-copyright a { color: var(--accent); text-decoration: none; font-weight: 700; }
+.tradingview-widget-copyright a:hover { text-decoration: underline; }
+.chart-fs-btn { height: 30px; }
+.chart-fs-exit {
+  position: absolute; right: 16px; bottom: 40px; z-index: 6;
+  height: 36px; padding: 0 14px; border-radius: 9px; border: 0;
+  background: var(--accent); color: #042026; font-weight: 800; font-size: 13px;
+  box-shadow: var(--shadow);
+}
+.chart-panel.is-fs-css {
+  position: fixed; inset: 0; z-index: 100;
+  width: 100vw; height: 100dvh; max-height: 100dvh;
+  border-radius: 0; border: 0; box-shadow: none;
+}
+.chart-panel.is-fs {
+  display: flex; flex-direction: column;
+  padding: 12px 16px 16px; background: var(--bg); border-radius: 0;
+}
+.chart-panel.is-fs .tv-stage,
+.chart-panel.is-fs .plan-levels-chart {
+  flex: 1 1 auto; min-height: 0; height: auto;
+}
+.chart-panel.is-fs .plan-levels-chart .chart-stage {
+  flex: 1 1 auto; min-height: 0; height: auto;
+}
+body.chart-fs { overflow: hidden; }
+body.chart-fs .hertz-ai { display: none; }
 .chart-canvas { position: absolute; inset: 0; }
 .chart-msg { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 16px; color: var(--muted); font-size: 13px; pointer-events: none; }
 .chart-msg.err { color: var(--loss); }
@@ -318,6 +363,20 @@ input, select { font: inherit; color: inherit; }
 .journal-item b { font-size: 13.5px; }
 .journal-item span, .journal-item em { font-size: 11.5px; color: var(--muted); font-style: normal; font-weight: 500; }
 
+.analyses-panel { padding: 16px; }
+.analysis-form { display: flex; flex-direction: column; gap: 8px; margin: 10px 0 8px; }
+.analysis-form label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; font-weight: 700; color: var(--muted); }
+.analysis-form input, .analysis-form textarea {
+  width: 100%; padding: 8px 11px; border-radius: 9px; border: 1px solid var(--line);
+  background: var(--panel-2); outline: none; font-size: 13px; font-weight: 600;
+}
+.analysis-form textarea { resize: vertical; min-height: 52px; font-weight: 500; line-height: 1.4; }
+.analysis-form input:focus, .analysis-form textarea:focus { border-color: var(--accent); }
+.analysis-form .small-btn { align-self: flex-start; height: 34px; }
+.analysis-notes { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); font-weight: 500; line-height: 1.4; }
+.analysis-row-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+.analysis-row-actions a.small-btn { text-decoration: none; }
+
 .ftr { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 24px 20px; border-top: 1px solid var(--line); color: var(--dim); font-size: 11.5px; font-weight: 500; margin-top: auto; }
 .ftr strong { color: var(--muted); }
 .ftr .links { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 4px; }
@@ -328,9 +387,10 @@ input, select { font: inherit; color: inherit; }
 
 @media (max-width: 1100px) {
   .main { grid-template-columns: 1fr; }
-  .chart-panel, .journal-panel, .span-2 { grid-column: auto; }
+  .chart-panel, .journal-panel, .analyses-panel, .span-2 { grid-column: auto; }
   .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 10px 16px 0; }
   .chart-stage { height: 280px; }
+  .tv-stage { height: 500px; }
 }
 @media (max-width: 760px) {
   .hdr { padding: 8px 12px; display: grid; grid-template-columns: 1fr auto; grid-template-areas: "brand tools" "status trade"; gap: 6px 8px; align-items: center; }
@@ -369,7 +429,13 @@ input, select { font: inherit; color: inherit; }
   .mobile-status b { color: var(--accent-2); }
   .mobile-status > span { overflow: hidden; text-overflow: ellipsis; }
   .chart-stage { height: 220px; }
+  .tv-stage { height: 450px; }
+  .mode-full { display: none; }
+  .mode-short { display: inline; }
+  .chart-fs-exit { bottom: 36px; right: 12px; }
   .journal-save input { min-width: 0; width: 100%; flex-basis: 100%; }
+  .analysis-list li { grid-template-columns: 1fr; }
+  .analysis-row-actions { justify-content: flex-start; }
 }
 
 

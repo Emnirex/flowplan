@@ -15,7 +15,7 @@ Before you open a trade, it shows you whether **Normal** mode or **Hyper Lev** m
 
 - **Live prices** for the 4 markets HertzFlow currently trades (BTC/USD, ETH/USD, BNB/USD, XAU/USD), filtered from the Oracle feed, refreshed every 15 seconds, with the oracle time shown in Africa/Lagos time. A **live ticker** under the header shows each price and its 24h change. Add a pair in `lib/markets.ts` when HertzFlow lists a new one.
 - **Searchable market picker** grouped as Crypto and Commodities, Long/Short, collateral, a leverage slider (1.1x to 95x), and an expected move as a % or as a target price.
-- **Live price chart** for the selected pair, with Entry, Target, Take profit, Stop loss and Liquidation lines. Crypto candles come from Binance (BTCUSDT, ETHUSDT, BNBUSDT). Gold uses COMEX futures (Yahoo GC=F), with Binance PAXGUSDT as a fallback. These are reference candles, not the HertzFlow oracle.
+- **Pro chart (TradingView)** — the free Advanced Real-Time Chart widget in the chart section, with the left drawing toolbar, indicators, timeframes, symbol search and a **Full screen** button (plus an Exit button, and Esc to leave). It follows the market you pick in the planner (Binance BTC/ETH/BNB, OANDA gold). TradingView's own alerts and replay need a TradingView account. Chart data comes from TradingView, not the HertzFlow oracle. Switch to **My plan levels** to see FlowPlan's own chart with Entry, Target, Take profit, Stop loss and Liquidation lines (crypto candles from Binance, gold from COMEX / PAXG). Your plan levels also appear as a small legend above the TradingView chart. Use the camera icon on the TradingView chart to save a picture of your drawings (this is TradingView’s own save-image button). **Saved analyses** (just under the chart) stores the market, timeframe, title, notes/bias, an optional pasted TradingView snapshot link, and your plan levels on this device. Tap one to reopen it.
 - **PnL across prices** chart, so you can see how Normal and Hyper Lev would net if price moves.
 - **Risk / reward** ratio, and a **size-from-risk** calculator (set how many USDT you can lose if the stop hits, and FlowPlan fills in the collateral).
 - **Saved plans** on this device (they stay in your browser) and a **share link** or text summary of the current setup.
@@ -164,7 +164,10 @@ components/
   MarketTicker.tsx      Live price strip (price + 24h change)
   AlertsPanel.tsx       Alerts drawer, permission button, history, toasts
   useMarketAlerts.ts    Alert engine hook (localStorage + Notification API)
-  PriceChart.tsx        Live candlestick chart (lightweight-charts)
+  ChartSection.tsx      Chart tabs (TradingView / plan levels) + full screen
+  TradingViewChart.tsx  TradingView Advanced Chart widget (no API key)
+  SavedAnalyses.tsx     Saved chart analyses (localStorage)
+  PriceChart.tsx        Plan-levels candlestick chart (lightweight-charts)
   PayoffChart.tsx       PnL across prices
   PlanJournal.tsx       Saved plans + share link
   HertzAI.tsx           In-app chat assistant
@@ -172,8 +175,9 @@ components/
   NumInput.tsx, Tip.tsx Small UI helpers
 lib/
   calc.ts               All the trading math (pure functions)
-  markets.ts            The 4 traded pairs (edit this list to add a market)
+  markets.ts            The 4 traded pairs + TradingView symbol map
   plan.ts               Share-link encode/decode and journal storage
+  analysis.ts           Saved chart-analysis rules and storage (pure functions)
   alerts.ts             Alert-trigger rules and storage (pure functions)
   refQuotes.ts          5m / 1h / 24h reference percent changes
   ai.ts                 Hertz AI prompt and input sanitizers

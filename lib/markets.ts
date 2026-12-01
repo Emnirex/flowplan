@@ -63,3 +63,20 @@ export function candleSourceLabel(symbol: string): string {
   const s = CANDLE_SOURCE[symbol];
   return s.kind === "gold" ? "COMEX gold futures (Yahoo GC=F)" : `Binance ${s.ticker}`;
 }
+
+/** TradingView Advanced Chart symbols (reference venues, not the HertzFlow oracle). */
+export const TRADINGVIEW_SYMBOL: Record<TradedSymbol, string> = {
+  "BTC/USD": "BINANCE:BTCUSDT",
+  "ETH/USD": "BINANCE:ETHUSDT",
+  "BNB/USD": "BINANCE:BNBUSDT",
+  "XAU/USD": "OANDA:XAUUSD",
+};
+
+export function tradingViewSymbol(symbol: string): string {
+  return isTradedSymbol(symbol) ? TRADINGVIEW_SYMBOL[symbol] : TRADINGVIEW_SYMBOL[DEFAULT_MARKET];
+}
+
+export function tradingViewHref(symbol: string): string {
+  const tv = tradingViewSymbol(symbol).replace(":", "-");
+  return `https://www.tradingview.com/symbols/${tv}/`;
+}
