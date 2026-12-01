@@ -15,6 +15,11 @@ Before you open a trade, it shows you whether **Normal** mode or **Hyper Lev** m
 
 - **Live prices** for the 4 markets HertzFlow currently trades (BTC/USD, ETH/USD, BNB/USD, XAU/USD), filtered from the Oracle feed, refreshed every 15 seconds, with the oracle time shown in Africa/Lagos time. Add a pair in `lib/markets.ts` when HertzFlow lists a new one.
 - **Searchable market picker** grouped as Crypto and Commodities, Long/Short, collateral, a leverage slider (1.1x to 95x), and an expected move as a % or as a target price.
+- **Live price chart** for the selected pair, with Entry, Target, Take profit, Stop loss and Liquidation lines. Crypto candles come from Binance (BTCUSDT, ETHUSDT, BNBUSDT). Gold uses COMEX futures (Yahoo GC=F), with Binance PAXGUSDT as a fallback. These are reference candles, not the HertzFlow oracle.
+- **PnL across prices** chart, so you can see how Normal and Hyper Lev would net if price moves.
+- **Risk / reward** ratio, and a **size-from-risk** calculator (set how many USDT you can lose if the stop hits, and FlowPlan fills in the collateral).
+- **Saved plans** on this device (they stay in your browser) and a **share link** or text summary of the current setup.
+- **Hertz AI** — an optional chat assistant in the corner. It can answer questions about your current plan, HertzFlow, leverage, Hyper Lev and risk. It needs an `OPENAI_API_KEY` in Vercel (or a compatible provider). If the key is missing, the chat shows a friendly “isn’t configured yet” message. This is not financial advice.
 - **Hold time and a funding/borrow rate** (%/hour, editable) for the holding cost.
 - **Stop loss and take profit** as PnL % of collateral.
 - **Side-by-side results** for each mode: position size, fees or profit share (with the tier shown), funding, gross PnL, net PnL and ROI on collateral.
@@ -84,6 +89,20 @@ To stop the app, click in the terminal and press `Ctrl + C`.
 
 Every time you push to GitHub after that, Vercel updates the site automatically.
 
+### Optional: turn on Hertz AI
+
+Hertz AI needs an API key. Do **not** put the key in the code or in GitHub.
+
+1. Create an account at https://platform.openai.com and add a payment method if OpenAI asks for one.
+2. Open https://platform.openai.com/api-keys, click **Create new secret key**, copy the key, and store it somewhere safe. You will not see it again.
+3. In Vercel, open your `flowplan` project → **Settings** → **Environment Variables**.
+4. Add a variable named exactly `OPENAI_API_KEY` and paste the key as the value. Leave it available for Production (and Preview if you like).
+5. Optional: `OPENAI_MODEL` (default `gpt-4o-mini`) and `OPENAI_BASE_URL` (default `https://api.openai.com/v1`) if you use a compatible provider.
+6. Redeploy the project (Deployments → ⋯ on the latest deploy → Redeploy, or push a new commit). After it finishes, open FlowPlan and click **Hertz AI**.
+
+If the key is missing, the chat button still appears, but the panel will say Hertz AI isn’t configured yet. The rest of the app works without it.
+
+
 ---
 
 ## How the math works (short version)
@@ -133,17 +152,25 @@ The live HertzFlow trade panel shows a **95x** max on the current markets, so th
 ```
 app/
   api/prices/route.ts   Server route: fetches the HertzFlow Oracle (10s cache)
+  api/candles/route.ts  Server route: reference candles (Binance / gold)
+  api/ai/route.ts      Hertz AI chat (needs OPENAI_API_KEY; never commit keys)
   layout.tsx            Page title, social preview metadata
   page.tsx              Home page
   globals.css           Styles (dark + cyan theme)
   icon.png, apple-icon.png, opengraph-image.png, twitter-image.png
 components/
-  Planner.tsx           The whole planner UI
+  Planner.tsx           The planner UI
+  PriceChart.tsx        Live candlestick chart (lightweight-charts)
+  PayoffChart.tsx       PnL across prices
+  PlanJournal.tsx       Saved plans + share link
+  HertzAI.tsx           In-app chat assistant
   useWallet.ts          Read-only wallet hook (connect, switch to BSC, balances)
   NumInput.tsx, Tip.tsx Small UI helpers
 lib/
   calc.ts               All the trading math (pure functions)
   markets.ts            The 4 traded pairs (edit this list to add a market)
+  plan.ts               Share-link encode/decode and journal storage
+  ai.ts                 Hertz AI prompt and input sanitizers
   wallet.ts             BSC chain + USDT balance helpers (viem)
 tests/calc.test.ts      Unit tests
 public/                 Logo + fonts

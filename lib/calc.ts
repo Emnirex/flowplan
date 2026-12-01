@@ -486,3 +486,96 @@ export function priceDp(p: number): number {
 export function fmtPrice(p: number): string {
   return fmtNum(p, priceDp(p));
 }
+
+
+/* ---------- planner helpers (risk, size-from-risk, payoff) ---------- */
+
+export interface RiskReward {
+  /** Reward ÷ risk using price-move distance. Null if there is no SL or no favourable reward. */
+  ratio: number | null;
+  riskMovePct: number | null;
+  rewardMovePct: number | null;
+  rewardSource: "tp" | "expected" | null;
+  slPrice: number | null;
+  rewardPrice: number | null;
+}
+
+/** Risk/reward from the planned SL vs TP (or the expected move if no TP is set). */
+export function riskReward(
+  inp: Pick<Inputs, "side" | "leverage" | "slPnlPct" | "tpPnlPct" | "movePct">,
+  entry: number | null,
+): RiskReward {
+  const empty: RiskReward = { ratio: null, riskMovePct: null, rewardMovePct: null, rewardSource: null, slPrice: null, rewardPrice: null };
+  if (inp.slPnlPct == null || !(inp.slPnlPct < 0) || !(inp.leverage > 0)) return empty;
+  const riskMovePct = Math.abs(pnlPctToMovePct(inp.slPnlPct, inp.leverage));
+  if (!(riskMovePct > 0)) return empty;
+  let rewardMovePct: number;
+  let rewardSource: "tp" | "expected";
+  if (inp.tpPnlPct != null && inp.tpPnlPct > 0) {
+    rewardMovePct = pnlPctToMovePct(inp.tpPnlPct, inp.leverage);
+    rewardSource = "tp";
+  } else if (inp.movePct > 0) {
+    rewardMovePct = inp.movePct;
+    rewardSource = "expected";
+  } else {
+    return { ...empty, riskMovePct, slPrice: entry && entry > 0 ? movePctToPrice(entry, -riskMovePct, inp.side) : null };
+  }
+  const slPrice = entry && entry > 0 ? movePctToPrice(entry, -riskMovePct, inp.side) : null;
+  const rewardPrice = entry && entry > 0 ? movePctToPrice(entry, rewardMovePct, inp.side) : null;
+  return { ratio: rewardMovePct / riskMovePct, riskMovePct, rewardMovePct, rewardSource, slPrice, rewardPrice };
+}
+
+/**
+ * Collateral needed so that a stop-loss of `slPnlPct` (negative % of collateral)
+ * loses about `riskUsdt` USDT. Ignores fees; traders can trim in Settings.
+ */
+export function collateralFromRisk(riskUsdt: number, slPnlPct: number): number | null {
+  if (!(riskUsdt > 0) || !(slPnlPct < 0)) return null;
+  const frac = Math.abs(slPnlPct) / 100;
+  if (!(frac > 0)) return null;
+  return riskUsdt / frac;
+}
+
+export interface PayoffPoint {
+  price: number;
+  movePct: number;
+  normal: number;
+  hyper: number;
+}
+
+/** Net PnL of both modes across a price range around entry, applying the plan's TP / SL / liquidation. */
+export function payoffSeries(inp: Inputs, entry: number, count = 81): PayoffPoint[] {
+  if (!(entry > 0) || count < 3) return [];
+  const liq = approxLiqPrice(entry, inp.leverage, inp.side);
+  const sl = inp.slPnlPct != null ? movePctToPrice(entry, pnlPctToMovePct(inp.slPnlPct, inp.leverage), inp.side) : null;
+  const tp = inp.tpPnlPct != null ? movePctToPrice(entry, pnlPctToMovePct(inp.tpPnlPct, inp.leverage), inp.side) : null;
+  const target = movePctToPrice(entry, inp.movePct, inp.side);
+  const anchors = [entry, liq, sl, tp, target].filter((p): p is number => p != null && isFinite(p) && p > 0);
+  const minA = Math.min(...anchors);
+  const maxA = Math.max(...anchors);
+  const span = Math.max(maxA - minA, entry * 0.01);
+  const pad = span * 0.3;
+  const lo = Math.max(entry * 0.0001, minA - pad);
+  const hi = maxA + pad;
+  const prices: number[] = [];
+  for (let i = 0; i < count; i++) prices.push(lo + ((hi - lo) * i) / (count - 1));
+  for (const a of anchors) {
+    if (a >= lo && a <= hi) prices.push(a);
+  }
+  prices.sort((a, b) => a - b);
+  const uniq: number[] = [];
+  const eps = (hi - lo) / 20_000;
+  for (const p of prices) {
+    if (!uniq.length || Math.abs(uniq[uniq.length - 1] - p) > eps) uniq.push(p);
+  }
+  return uniq.map((price) => {
+    const movePct = targetToMovePct(entry, price, inp.side);
+    const next = { ...inp, movePct };
+    return {
+      price,
+      movePct,
+      normal: computeMode(next, "normal").netPnl,
+      hyper: computeMode(next, "hyper").netPnl,
+    };
+  });
+}

@@ -1,15 +1,21 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  DEFAULT_INPUTS, DOCS, PROFIT_TIERS, RULES, approxLiqDistancePct, approxLiqPrice, compare, fmtLev, fmtNum,
-  fmtPct, fmtPrice, fmtSigned, movePctToPrice, pnlPctToMovePct, targetToMovePct, tierIndexForRoi,
-  type Check, type Inputs, type ModeResult, type Side,
+  DEFAULT_INPUTS, DOCS, PROFIT_TIERS, RULES, approxLiqDistancePct, approxLiqPrice, collateralFromRisk, compare,
+  fmtLev, fmtNum, fmtPct, fmtPrice, fmtSigned, movePctToPrice, payoffSeries, pnlPctToMovePct, riskReward,
+  targetToMovePct, tierIndexForRoi, type Check, type Inputs, type ModeResult, type Side,
 } from "@/lib/calc";
-import { DEFAULT_MARKET, TRADED_MARKETS, filterTradedPrices } from "@/lib/markets";
+import { DEFAULT_MARKET, TRADED_MARKETS, filterTradedPrices, type CandleInterval } from "@/lib/markets";
 import { BSC_CHAIN_ID, shortAddr } from "@/lib/wallet";
+import type { ShareablePlan } from "@/lib/plan";
 import NumInput from "./NumInput";
 import Tip from "./Tip";
 import { useWallet } from "./useWallet";
+import PriceChart, { type Candle } from "./PriceChart";
+import PayoffChart from "./PayoffChart";
+import PlanJournal, { planFromSearch } from "./PlanJournal";
+import HertzAI from "./HertzAI";
+import type { AiPlanContext } from "@/lib/ai";
 
 interface PriceRow { symbol: string; price: number; timestamp: number }
 
@@ -32,7 +38,7 @@ const posToLev = (p: number) => {
   return l < 10 ? Math.round(l * 10) / 10 : Math.round(l);
 };
 
-function Logo({ size = 52 }: { size?: number }) {
+function Logo({ size = 40 }: { size?: number }) {
   // eslint-disable-next-line @next/next/no-img-element
   return <img className="logo" src="/flowplan-logo.png" alt="FlowPlan logo" width={size} height={size} />;
 }
@@ -80,8 +86,21 @@ export default function Planner() {
   const set = <K extends keyof Inputs>(k: K, v: Inputs[K]) => setInp((p) => ({ ...p, [k]: v }));
   const [moveMode, setMoveMode] = useState<"pct" | "price">("pct");
   const [target, setTarget] = useState<number | null>(null);
+  const [riskUsdt, setRiskUsdt] = useState<number | null>(50);
+  const [tf, setTf] = useState<CandleInterval>("1h");
+  const hydrated = useRef(false);
 
-  // keep target price in sync when switching to price mode / market
+  useEffect(() => {
+    if (hydrated.current) return;
+    hydrated.current = true;
+    const plan = planFromSearch();
+    if (!plan) return;
+    setSymbol(plan.symbol);
+    setInp({ ...DEFAULT_INPUTS, ...plan.inputs });
+    setMoveMode(plan.moveMode);
+    setTarget(plan.target);
+  }, []);
+
   useEffect(() => {
     if (moveMode === "price" && entry && target == null) setTarget(Number(movePctToPrice(entry, inp.movePct, inp.side).toPrecision(8)));
   }, [moveMode, entry, target, inp.movePct, inp.side]);
@@ -97,7 +116,6 @@ export default function Planner() {
   const winner = v.winner;
   const size = normal.size;
 
-  /* ---------- derived display ---------- */
   const moveSigned = effInputs.movePct;
   const targetPx = entry ? movePctToPrice(entry, moveSigned, inp.side) : null;
   const slMove = inp.slPnlPct != null ? pnlPctToMovePct(inp.slPnlPct, inp.leverage) : null;
@@ -112,13 +130,80 @@ export default function Planner() {
   const resultsRef = useRef<HTMLElement>(null);
   const wrongChain = wallet.status === "connected" && wallet.chainId != null && wallet.chainId !== BSC_CHAIN_ID;
 
+  const rr = useMemo(() => riskReward(effInputs, entry), [effInputs, entry]);
+  const suggestedCol = riskUsdt != null && inp.slPnlPct != null ? collateralFromRisk(riskUsdt, inp.slPnlPct) : null;
+  const payoff = useMemo(() => (entry ? payoffSeries(effInputs, entry) : []), [effInputs, entry]);
+
+  const shareable: ShareablePlan = useMemo(
+    () => ({ symbol, inputs: effInputs, moveMode, target }),
+    [symbol, effInputs, moveMode, target],
+  );
+
+  const aiPlan: AiPlanContext = useMemo(() => ({
+    symbol,
+    side: inp.side,
+    leverage: inp.leverage,
+    collateral: inp.collateral,
+    entry,
+    movePct: moveSigned,
+    slPnlPct: inp.slPnlPct,
+    tpPnlPct: inp.tpPnlPct,
+    slPrice: slPx,
+    tpPrice: tpPx,
+    liqPrice: liqPx,
+    targetPrice: targetPx,
+    size,
+    riskReward: rr.ratio,
+    normalNet: normal.netPnl,
+    hyperNet: hyper.netPnl,
+  }), [symbol, inp.side, inp.leverage, inp.collateral, entry, moveSigned, inp.slPnlPct, inp.tpPnlPct, slPx, tpPx, liqPx, targetPx, size, rr.ratio, normal.netPnl, hyper.netPnl]);
+
   const exitNote =
     normal.exitReason === "tp" ? `Your expected move reaches your TP, so the exit is capped at +${fmtNum(inp.tpPnlPct ?? 0, 2)}% PnL.`
     : normal.exitReason === "sl" ? `Your expected move hits your SL first, so the exit is capped at ${fmtNum(inp.slPnlPct ?? 0, 0)}% PnL.`
     : normal.exitReason === "liquidation" ? "This move would liquidate the position (loss ≥ collateral) before you exit. A 20 bps liquidation fee applies."
     : null;
 
-  /* ---------- render helpers ---------- */
+  /* ---------- candles ---------- */
+  const [candles, setCandles] = useState<Candle[]>([]);
+  const [candleSrc, setCandleSrc] = useState<string | null>(null);
+  const [candleErr, setCandleErr] = useState<string | null>(null);
+  const [candleLoading, setCandleLoading] = useState(true);
+  const [candleStale, setCandleStale] = useState(false);
+  const [chg, setChg] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setCandleLoading(true);
+    fetch(`/api/candles?symbol=${encodeURIComponent(symbol)}&interval=${tf}`, { cache: "no-store" })
+      .then(async (r) => {
+        const j = await r.json();
+        if (!r.ok || !Array.isArray(j.candles)) throw new Error(j?.error || `HTTP ${r.status}`);
+        if (cancelled) return;
+        setCandles(j.candles);
+        setCandleSrc(typeof j.source === "string" ? j.source : null);
+        setChg(typeof j.change24hPct === "number" ? j.change24hPct : null);
+        setCandleErr(null);
+        setCandleStale(Boolean(j.stale));
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          setCandleErr((e as Error).message || "Candles unavailable");
+          setCandles([]);
+        }
+      })
+      .finally(() => { if (!cancelled) setCandleLoading(false); });
+    return () => { cancelled = true; };
+  }, [symbol, tf]);
+
+  const loadPlan = (plan: ShareablePlan) => {
+    setSymbol(plan.symbol);
+    setInp({ ...DEFAULT_INPUTS, ...plan.inputs });
+    setMoveMode(plan.moveMode);
+    setTarget(plan.target);
+    resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   const card = (r: ModeResult) => {
     const isN = r.mode === "normal";
     const best = winner === r.mode;
@@ -209,7 +294,6 @@ export default function Planner() {
 
   return (
     <div className="shell">
-      {/* ================= HEADER ================= */}
       <header className="hdr">
         <div className="brand">
           <Logo />
@@ -263,9 +347,38 @@ export default function Planner() {
         </div>
       </header>
 
-      {/* ================= MAIN ================= */}
+      <div className="metrics" aria-label="Plan snapshot">
+        <div><span>Position</span><b>{fmtNum(size, 0)} USDT</b><small>{fmtNum(inp.collateral, 0)} × {fmtLev(inp.leverage)}</small></div>
+        <div>
+          <span>Risk / reward</span>
+          <b>{rr.ratio != null ? `${fmtNum(rr.ratio, 2)} R` : "—"}</b>
+          <small>{rr.ratio == null ? "Add a stop loss" : rr.rewardSource === "tp" ? "Reward uses take profit" : "Reward uses expected move"}</small>
+        </div>
+        <div><span>Liq. distance</span><b>~{fmtNum(liqDist, 1)}%</b><small>{liqPx ? `liq ${fmtPrice(liqPx)}` : "approx. 1 / leverage"}</small></div>
+        <div><span>Funding</span><b>{fmtSigned(inp.fundingRatePctPerHour, 4)}%/h</b><small>{fmtNum(inp.holdHours, inp.holdHours % 1 ? 1 : 0)}h hold</small></div>
+        <div>
+          <span>Better mode</span>
+          <b className={winner === "tie" ? "" : (winner === "hyper" ? (v.hyperBlocked ? "" : "pos-t") : "pos-t")}>
+            {winner === "tie" ? "Tie" : winner === "hyper" ? "Hyper Lev" : "Normal"}
+          </b>
+          <small>{winner === "tie" ? "Same net" : `${fmtSigned(winner === "hyper" ? hyper.netPnl : normal.netPnl)} USDT net`}</small>
+        </div>
+      </div>
+
       <main className="main">
-        {/* -------- inputs -------- */}
+        <PriceChart
+          symbol={symbol}
+          interval={tf}
+          onInterval={setTf}
+          candles={candles}
+          source={candleSrc}
+          change24hPct={chg}
+          loading={candleLoading}
+          error={candleErr}
+          stale={candleStale}
+          levels={{ entry, tp: tpPx, sl: slPx, liq: liqPx, target: targetPx }}
+        />
+
         <section className="panel inputs" aria-label="Trade setup">
           <div className="kicker">Trade setup <span>USDT collateral · BNB Chain</span></div>
 
@@ -277,7 +390,7 @@ export default function Planner() {
               </button>
             </div>
             <div className="m-price">
-              <div className="px">{entry ? fmtPrice(entry) : priceErr ? "—" : "…"}</div>
+              <div className="px">{entry ? fmtPrice(entry) : priceErr ? "—" : "…"}{chg != null && entry ? <span className={chg >= 0 ? "pos-t" : "neg-t"} style={{ fontSize: 12, marginLeft: 8 }}>{fmtPct(chg, 2)}</span> : null}</div>
               <div className="when">HertzFlow Oracle<br />{row ? fmtLagos(row.timestamp) : priceErr ? "price unavailable" : "loading…"}</div>
             </div>
             {pickerOpen && (
@@ -321,19 +434,15 @@ export default function Planner() {
           <div className="field">
             <div className="field-label">
               <span>Collateral <Tip text="USDT you put up. Minimum 10 USDT. Position size = collateral × leverage." href={DOCS.positionMgmt + "#order-parameters"} /></span>
-              <span className="hint">min 10 USDT</span>
+              <span className="hint">min 10 USDT{wallet.usdt != null ? ` · wallet ${fmtNum(wallet.usdt)}` : ""}</span>
             </div>
             <div className={`box ${inp.collateral < RULES.minCollateral || overBalance ? "bad" : ""}`}>
               <NumInput ariaLabel="Collateral in USDT" value={inp.collateral} onChange={(x) => set("collateral", Math.max(0, x ?? 0))} />
               <span className="unit">USDT</span>
             </div>
-            {wallet.status === "connected" && (
-              <div className="bal">
-                <span>Wallet: <b>{wallet.usdt == null ? (wallet.loadingBalances ? "…" : "—") : fmtNum(wallet.usdt)}</b> USDT · <b>{wallet.bnb == null ? "…" : fmtNum(wallet.bnb, 4)}</b> BNB</span>
-                <button className="small-btn" disabled={!wallet.usdt} onClick={() => wallet.usdt && set("collateral", Math.floor(wallet.usdt * 100) / 100)}>Use balance</button>
-              </div>
+            {wallet.status === "connected" && wallet.usdt != null && (
+              <button className="small-btn" style={{ alignSelf: "flex-start" }} onClick={() => set("collateral", Math.max(RULES.minCollateral, Math.floor(wallet.usdt! * 100) / 100))}>Use balance</button>
             )}
-            {wrongChain && <div className="banner-warn">Your wallet is on chain {wallet.chainId}. HertzFlow runs on BNB Smart Chain. <button className="small-btn" onClick={wallet.switchChain}>Switch</button> (balances above are read from BSC either way)</div>}
             {wallet.message && <div className="banner-warn">{wallet.message}</div>}
             {wallet.balanceError && <div className="banner-warn">{wallet.balanceError}</div>}
             {overBalance && <div className="pxs bad">Collateral is more than your {fmtNum(wallet.usdt!)} USDT wallet balance.</div>}
@@ -417,6 +526,30 @@ export default function Planner() {
             </div>
           </div>
 
+          <div className="risk-box">
+            <div className="field-label">
+              <span>Size from risk <Tip text="Sets your collateral so that if the stop loss is hit you lose about this much USDT (before fees). Formula: collateral = risk ÷ |SL %|." /></span>
+              {rr.ratio != null ? <span className="rr-pill">{fmtNum(rr.ratio, 2)}R {rr.rewardSource === "tp" ? "to TP" : "to expected move"}</span> : <span className="rr-pill warn">R:R needs a stop loss</span>}
+            </div>
+            <div className="row-apply">
+              <div className="box" style={{ flex: 1, minWidth: 140 }}>
+                <NumInput ariaLabel="USDT to risk if stop loss hits" value={riskUsdt} allowEmpty placeholder="risk"
+                  onChange={(x) => setRiskUsdt(x == null ? null : Math.max(0, x))} />
+                <span className="unit">USDT risk</span>
+              </div>
+              <button className="small-btn accent" disabled={suggestedCol == null} onClick={() => suggestedCol != null && set("collateral", Math.round(suggestedCol * 100) / 100)}>
+                Apply {suggestedCol != null ? fmtNum(suggestedCol, 2) : "—"} USDT
+              </button>
+            </div>
+            <p className="note">
+              {inp.slPnlPct == null
+                ? "Add a stop loss first, then type how much USDT you can afford to lose."
+                : suggestedCol == null
+                  ? "Enter a risk amount."
+                  : `A ${fmtPct(inp.slPnlPct, 0)} SL on ${fmtNum(suggestedCol, 2)} USDT collateral risks about ${fmtNum(riskUsdt ?? 0)} USDT (fees extra on Normal). Size would be ${fmtNum(suggestedCol * inp.leverage, 0)} USDT.`}
+            </p>
+          </div>
+
           <div className="field">
             <div className="field-label">
               <span>Funding / borrow <Tip text="Net hourly holding rate (funding + borrow), signed for you: negative = you pay. The default −0.004%/h is illustrative only. Copy the live 1h net rate from the HertzFlow trade panel." href={DOCS.fees} /></span>
@@ -461,7 +594,7 @@ export default function Planner() {
                 </div>
               </div>
             </div>
-            <button className="small-btn" style={{ marginTop: 10 }} onClick={() => { setInp(DEFAULT_INPUTS); setMoveMode("pct"); }}>Reset to example</button>
+            <button className="small-btn" style={{ marginTop: 10 }} onClick={() => { setInp(DEFAULT_INPUTS); setMoveMode("pct"); setTarget(null); }}>Reset to example</button>
           </details>
 
           <p className="note">Same market-order inputs in both modes. Hyper Lev is market-only; Normal also allows limits.</p>
@@ -474,93 +607,96 @@ export default function Planner() {
           <button className="cta" onClick={() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>Compare modes</button>
         </section>
 
-        {/* -------- results -------- */}
-        <section className="results" ref={resultsRef} aria-label="Comparison" style={{ scrollMarginTop: 90 }}>
-          <div className={`verdict ${v.hyperBlocked && v.winner === "hyper" ? "blocked" : ""}`}>
-            <div className="badge">{winner === "tie" ? "Tie" : v.hyperBlocked && winner === "hyper" ? "Check rules" : "Better choice"}</div>
+        <div className="results-col" ref={resultsRef as React.RefObject<HTMLDivElement>}>
+          <section className={`panel verdict ${v.hyperBlocked && winner === "hyper" ? "blocked" : ""}`} aria-label="Verdict">
+            <div className="badge">{v.hyperBlocked && winner === "hyper" ? "Check rules" : winner === "tie" ? "Tie" : "Better choice"}</div>
             <div>
               <h2>{v.headline}</h2>
               <p>{v.reason}{v.hyperBlocked && winner === "hyper" ? " Fix the failed Hyper Lev rule below before you can use it." : ""}</p>
+              {exitNote && <p>{exitNote}</p>}
             </div>
             <a className="open-cta" href={HERTZFLOW} {...ext}>Open this trade on HertzFlow →</a>
-          </div>
-          {exitNote && <div className="banner-warn">{exitNote}</div>}
-
+          </section>
           <div className="cards">
             {card(normal)}
             {card(hyper)}
           </div>
+        </div>
 
-          {slNormal && slHyper && (
-            <div className="panel strip" aria-label="If your stop loss is hit">
-              <div className="kicker">If your stop loss is hit <span>{fmtNum(inp.slPnlPct ?? 0, 0)}% PnL · price {fmtPct(res.slMovePct ?? 0, 2)}{slPx ? ` · ${fmtPrice(slPx)}` : ""}</span></div>
-              <div className="sl-grid">
-                <div className="sl-cell">
-                  <div className="t">Normal</div>
-                  <div className={`a ${slNormal.netPnl >= 0 ? "pos-t" : "neg-t"}`}>{fmtSigned(slNormal.netPnl)} USDT</div>
-                  <div className="s">{fmtSigned(slNormal.grossPnl)} loss − {fmtNum(slNormal.fees)} fees {fmtSigned(slNormal.funding)} funding{slNormal.rebate > 0 ? ` + ${fmtNum(slNormal.rebate)} rebate` : ""} · {fmtPct(slNormal.roiNetPct, 1)}</div>
-                </div>
-                <div className="sl-cell">
-                  <div className="t">Hyper Lev</div>
-                  <div className={`a ${slHyper.netPnl >= 0 ? "pos-t" : "neg-t"}`}>{fmtSigned(slHyper.netPnl)} USDT</div>
-                  <div className="s">{fmtSigned(slHyper.grossPnl)} loss, no profit share, 0 fees {fmtSigned(slHyper.funding)} funding · {fmtPct(slHyper.roiNetPct, 1)}</div>
-                </div>
+        <PayoffChart points={payoff} entry={entry} sl={slPx} tp={tpPx} liq={liqPx} target={targetPx} side={inp.side} />
+
+        <section className="panel strip" aria-label="Stop loss and liquidation">
+          <div className="kicker">If your stop loss is hit {slMove != null && <span>{fmtPct(inp.slPnlPct ?? 0, 0)} PnL · price {fmtPct(slMove)}</span>}</div>
+          {slNormal && slHyper ? (
+            <div className="sl-grid">
+              <div className="sl-cell">
+                <div className="t">Normal</div>
+                <div className="a neg-t">{fmtSigned(slNormal.netPnl)} USDT</div>
+                <div className="s">{fmtSigned(slNormal.grossPnl)} loss {fmtSigned(-slNormal.fees)} fees {fmtSigned(slNormal.funding)} funding · {fmtPct(slNormal.roiNetPct, 1)}</div>
               </div>
-              <p>Hyper Lev charges nothing extra on a losing close (docs: “no profit-share fee applies on losing trades”). SL closes as a market order, so real fills can differ.</p>
+              <div className="sl-cell">
+                <div className="t">Hyper Lev</div>
+                <div className="a neg-t">{fmtSigned(slHyper.netPnl)} USDT</div>
+                <div className="s">{fmtSigned(slHyper.grossPnl)} loss, no profit share, 0 fees {fmtSigned(slHyper.funding)} funding · {fmtPct(slHyper.roiNetPct, 1)}</div>
+              </div>
             </div>
-          )}
-
-          <div className="panel strip liq">
+          ) : <p className="note">Set a stop loss to see this scenario.</p>}
+          <p>Hyper Lev charges nothing extra on a losing close (docs: “no profit-share fee applies on losing trades”). SL closes as a market order, so real fills can differ.</p>
+          <div className="liq" style={{ marginTop: 14 }}>
             <div>
-              <div className="kicker">Rough liquidation distance <Tip text="Approximate only: ~1 / leverage. The real liquidation price also depends on maintenance margin and accrued fees. A 20 bps liquidation fee is charged on position size." href={DOCS.liquidation} /></div>
-              <div className="big">~<b>{fmtNum(liqDist, 1)}%</b> {inp.side === "long" ? "below" : "above"} entry{liqPx ? ` · ${fmtPrice(liqPx)} USDT` : ""}</div>
+              <div className="kicker">Rough liquidation distance <Tip text="Approximate only: 1 / leverage. Excludes maintenance margin and fees." href={DOCS.liquidation} /></div>
+              <div className="big">~ {fmtNum(liqDist, 1)}% {inp.side === "long" ? "below" : "above"} entry {liqPx ? <>· <b>{fmtPrice(liqPx)}</b></> : null}</div>
               <p>Approx. 1 / leverage for a {inp.side}. Excludes maintenance margin, fees and the 20 bps liquidation fee ({fmtNum((size * RULES.liquidationFeeBps) / 10000)} USDT on this size).</p>
             </div>
             <div>
-              <div className="gauge" aria-hidden="true"><div className="gtrack" /><div className="gmark" style={{ left: `${Math.min(100, (liqDist / 20) * 100)}%` }} /></div>
-              <div className="gauge-scale"><span>liq 0%</span><span>10%</span><span>20%+ room</span></div>
-            </div>
-          </div>
-
-          <div className="panel strip explain" aria-label="How the numbers work">
-            <div className="kicker">How the numbers work <span>step by step</span></div>
-            <div className="formula">
-              Size = {fmtNum(inp.collateral)} × {fmtLev(inp.leverage)} = <b>{fmtNum(size)}</b> USDT<br />
-              Gross PnL = size × move = {fmtNum(size)} × {fmtPct(normal.effectiveMovePct, 4)} = <b>{fmtSigned(normal.grossPnl)}</b>{normal.exitReason !== "expected" ? ` (capped by ${normal.exitReason.toUpperCase()})` : ""}<br />
-              Funding = size × rate × hours = {fmtNum(size)} × {fmtSigned(inp.fundingRatePctPerHour, 4)}% × {inp.holdHours} = <b>{fmtSigned(normal.funding)}</b><br />
-              <b>Normal</b> net = gross − open fee − close fee + funding{inp.rebateEnabled ? " + rebate" : ""} = {fmtSigned(normal.grossPnl)} − {fmtNum(normal.openFee)} − {fmtNum(normal.closeFee)} {fmtSigned(normal.funding)}{inp.rebateEnabled ? ` + ${fmtNum(normal.rebate)}` : ""} = <b>{fmtSigned(normal.netPnl)}</b><br />
-              <b>Hyper Lev</b> ROI = gross / collateral = {fmtPct(hyper.roiGrossPct)} → keep {fmtNum(hyper.keepPct ?? 0, 2)}%; share = {hyper.grossPnl > 0 ? `${fmtNum(hyper.grossPnl)} × ${fmtNum(100 - (hyper.keepPct ?? 0), 2)}%` : "0 (loss)"} = <b>{fmtNum(hyper.profitShare)}</b><br />
-              <b>Hyper Lev</b> net = gross − share + funding = {fmtSigned(hyper.grossPnl)} − {fmtNum(hyper.profitShare)} {fmtSigned(hyper.funding)} = <b>{fmtSigned(hyper.netPnl)}</b>
-            </div>
-            <h4>Hyper Lev profit-sharing tiers <a className="doclink" href={DOCS.profitTiers} {...ext} style={{ fontSize: 11 }}>docs ↗</a></h4>
-            <table>
-              <thead><tr><th>ROI % at close</th><th>You keep</th></tr></thead>
-              <tbody>
-                {PROFIT_TIERS.map((t, i) => (
-                  <tr key={t.label} className={hyper.grossPnl > 0 && i === curTier ? "cur" : ""}>
-                    <td className="m">{isFinite(t.to) ? `${fmtNum(t.from, 0)}% – ${fmtNum(t.to, 0)}%` : `> ${fmtNum(t.from, 0)}%`}</td>
-                    <td className="m">{t.keepFrom === t.keepTo ? `${t.keepFrom * 100}% of profits` : `${t.keepFrom * 100}% → ${t.keepTo * 100}% (linear)`}{hyper.grossPnl > 0 && i === curTier ? ` ← you: ${fmtNum(hyper.keepPct ?? 0, 1)}%` : ""}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p>Profit share is on gross directional PnL before fees; funding, borrow and price impact settle separately. Price impact (settled at close) and slippage are not modelled.</p>
-            <h4>Glossary</h4>
-            <div className="glossary">
-              <div><b>Normal mode</b> — pays 4–6 bps open + close fees; market & limit orders; optional SL. <a className="doclink" href={DOCS.hyperLev + "#key-differences-vs.-normal-mode"} {...ext}>↗</a></div>
-              <div><b>Hyper Lev</b> — 0% open/close fees, tiered profit share on wins, nothing extra on losses. <a className="doclink" href={DOCS.hyperLev} {...ext}>↗</a></div>
-              <div><b>ROI</b> — PnL as % of your collateral (not of position size). <a className="doclink" href={DOCS.profitTiers} {...ext}>↗</a></div>
-              <div><b>Funding / borrow</b> — hourly holding fees, charged in both modes. <a className="doclink" href={DOCS.fees} {...ext}>↗</a></div>
-              <div><b>Loss rebate</b> — Normal only, weaker OI side, collateral × factor (≤ 20%) on a losing close. <a className="doclink" href={DOCS.lossRebate} {...ext}>↗</a></div>
-              <div><b>Liquidation</b> — auto-close near ~1/leverage against you; 20 bps fee. <a className="doclink" href={DOCS.liquidation} {...ext}>↗</a></div>
-              <div><b>Oracle price</b> — HertzFlow’s mark price feed used for entry and exit. <a className="doclink" href={DOCS.oracleApi} {...ext}>↗</a></div>
-              <div><b>RFQ perps</b> — HertzFlow perpetuals on BNB Chain with USDT collateral. <a className="doclink" href={DOCS.home} {...ext}>↗</a></div>
+              <div className="gauge" aria-hidden="true">
+                <div className="gtrack" />
+                <div className="gmark" style={{ left: `${Math.min(100, Math.max(0, (liqDist / 20) * 100))}%` }} />
+              </div>
+              <div className="gauge-scale"><span>liq</span><span>0%</span><span>10%</span><span>20%+ room</span></div>
             </div>
           </div>
         </section>
+
+        <PlanJournal current={shareable} onLoad={loadPlan} />
+
+        <details className="panel explain span-2">
+          <summary className="explain-sum">How the numbers work, step by step</summary>
+          <div className="formula">
+            Size = {fmtNum(inp.collateral)} × {fmtLev(inp.leverage)} = <b>{fmtNum(size)}</b> USDT<br />
+            Gross PnL = size × move = {fmtNum(size)} × {fmtPct(hyper.effectiveMovePct, 4)} = <b>{fmtSigned(hyper.grossPnl)}</b><br />
+            Funding = size × rate × hours = {fmtNum(size)} × {fmtSigned(inp.fundingRatePctPerHour, 4)}% × {inp.holdHours} = <b>{fmtSigned(normal.funding)}</b><br />
+            <b>Normal</b> net = gross − open fee − close fee + funding = {fmtSigned(normal.grossPnl)} − {fmtNum(normal.openFee)} − {fmtNum(normal.closeFee)} {fmtSigned(normal.funding)} = <b>{fmtSigned(normal.netPnl)}</b><br />
+            <b>Hyper Lev</b> ROI = gross / collateral = {fmtPct(hyper.roiGrossPct)} → keep {fmtNum(hyper.keepPct ?? 0, 2)}%; share = {hyper.grossPnl > 0 ? `${fmtNum(hyper.grossPnl)} × ${fmtNum(100 - (hyper.keepPct ?? 0), 2)}%` : "0 (loss)"} = <b>{fmtNum(hyper.profitShare)}</b><br />
+            <b>Hyper Lev</b> net = gross − share + funding = {fmtSigned(hyper.grossPnl)} − {fmtNum(hyper.profitShare)} {fmtSigned(hyper.funding)} = <b>{fmtSigned(hyper.netPnl)}</b>
+          </div>
+          <h4>Hyper Lev profit-sharing tiers <a className="doclink" href={DOCS.profitTiers} {...ext} style={{ fontSize: 11 }}>docs ↗</a></h4>
+          <table>
+            <thead><tr><th>ROI % at close</th><th>You keep</th></tr></thead>
+            <tbody>
+              {PROFIT_TIERS.map((t, i) => (
+                <tr key={t.label} className={i === curTier ? "cur" : ""}>
+                  <td>{t.label.split(":")[0]}</td>
+                  <td className="m">{t.label.split(": ")[1] ?? t.label}{i === curTier ? `  ← you: ${fmtNum(hyper.keepPct ?? 0, 1)}%` : ""}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="note" style={{ marginTop: 10 }}>Profit share is on gross directional PnL before fees; funding, borrow and price impact settle separately. Price impact (settled at close) and slippage are not modelled.</p>
+          <h4>Glossary</h4>
+          <div className="glossary">
+            <div><b>Normal mode</b> — pays 4–6 bps open + close fees; market &amp; limit orders; optional SL. <a className="doclink" href={DOCS.hyperLev} {...ext}>↗</a></div>
+            <div><b>Hyper Lev</b> — 0% open/close fees, tiered profit share on wins, nothing extra on losses. <a className="doclink" href={DOCS.hyperLev} {...ext}>↗</a></div>
+            <div><b>ROI</b> — PnL as % of your collateral (not of position size). <a className="doclink" href={DOCS.profitTiers} {...ext}>↗</a></div>
+            <div><b>Funding / borrow</b> — hourly holding fees, charged in both modes. <a className="doclink" href={DOCS.fees} {...ext}>↗</a></div>
+            <div><b>Loss rebate</b> — Normal only, weaker OI side, collateral × factor (≤ 20%) on a losing close. <a className="doclink" href={DOCS.lossRebate} {...ext}>↗</a></div>
+            <div><b>Liquidation</b> — auto-close near ~1/leverage against you; 20 bps fee. <a className="doclink" href={DOCS.liquidation} {...ext}>↗</a></div>
+            <div><b>Oracle price</b> — HertzFlow’s mark price feed used for entry and exit. <a className="doclink" href={DOCS.oracleApi} {...ext}>↗</a></div>
+            <div><b>RFQ perps</b> — HertzFlow perpetuals on BNB Chain with USDT collateral. <a className="doclink" href={DOCS.home} {...ext}>↗</a></div>
+          </div>
+        </details>
       </main>
 
-      {/* ================= FOOTER ================= */}
       <footer className="ftr">
         <div>
           <div><strong>Estimates only, not financial advice, check the official app.</strong></div>
@@ -572,9 +708,10 @@ export default function Planner() {
           <div style={{ marginTop: 4 }}>FlowPlan is an unofficial community tool. Not affiliated with or endorsed by HertzFlow.</div>
         </div>
         <div className="assumptions">
-          Assumptions: {inp.normalFeeBps} bps fees each way (docs 4–6) · {fmtSigned(inp.fundingRatePctPerHour, 4)}%/h funding ({inp.fundingRatePctPerHour === DEFAULT_INPUTS.fundingRatePctPerHour ? "illustrative; use the live 1h net rate" : "your input"}) · profit share on gross directional PnL · price impact{inp.rebateEnabled ? "" : " and loss rebate"} omitted · Normal cap and Hyper min size are docs examples; Hyper max and the slider follow the live 95x badge (market-specific).
+          Assumptions: {inp.normalFeeBps} bps fees each way (docs 4–6) · {fmtSigned(inp.fundingRatePctPerHour, 4)}%/h funding ({inp.fundingRatePctPerHour === DEFAULT_INPUTS.fundingRatePctPerHour ? "illustrative; use the live 1h net rate" : "your input"}) · profit share on gross directional PnL · price impact{inp.rebateEnabled ? "" : " and loss rebate"} omitted · Normal cap and Hyper min size are docs examples; Hyper max and the slider follow the live 95x badge (market-specific). Price charts are reference candles (Binance or COMEX gold), not the HertzFlow oracle.
         </div>
       </footer>
+      <HertzAI plan={aiPlan} />
     </div>
   );
 }

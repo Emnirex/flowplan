@@ -35,3 +35,20 @@ export function filterTradedPrices<T extends { symbol: string }>(rows: T[]): T[]
   }
   return out;
 }
+
+/** Reference candle venues (not the HertzFlow oracle). Used by /api/candles. */
+export const CANDLE_INTERVALS = ["15m", "1h", "4h", "1d"] as const;
+export type CandleInterval = (typeof CANDLE_INTERVALS)[number];
+
+export const CANDLE_SOURCE: Record<TradedSymbol, { venue: string; ticker: string; kind: "binance-spot" | "gold" }> = {
+  "BTC/USD": { venue: "Binance", ticker: "BTCUSDT", kind: "binance-spot" },
+  "ETH/USD": { venue: "Binance", ticker: "ETHUSDT", kind: "binance-spot" },
+  "BNB/USD": { venue: "Binance", ticker: "BNBUSDT", kind: "binance-spot" },
+  "XAU/USD": { venue: "COMEX gold (Yahoo GC=F)", ticker: "GC=F", kind: "gold" },
+};
+
+export function candleSourceLabel(symbol: string): string {
+  if (!isTradedSymbol(symbol)) return "Reference candles";
+  const s = CANDLE_SOURCE[symbol];
+  return s.kind === "gold" ? "COMEX gold futures (Yahoo GC=F)" : `Binance ${s.ticker}`;
+}
