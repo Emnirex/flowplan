@@ -23,7 +23,7 @@ Before you open a trade, it shows you whether **Normal** mode or **Hyper Lev** m
 - **Risk / reward** ratio, and a **size-from-risk** calculator (set how many USDT you can lose if the stop hits, and FlowPlan fills in the collateral).
 - **Saved plans** on this device (they stay in your browser) and a **share link** or text summary of the current setup.
 - **Market alerts** — set a price (above or below), get a ping when a market makes a big move (5 minutes or 1 hour, with a cooldown), or when price gets close to your plan's take profit, stop loss or liquidation. Alerts are saved on this device. You can turn on browser pop-ups (they work while the FlowPlan tab is open, even in the background) plus an in-app banner and optional sound. Phones and Pi Browser may only show the banner. Closing the tab stops the pings; this is not a push-notification service.
-- **Hertz AI** — an optional chat assistant in the corner. It can answer questions about your current plan, HertzFlow, leverage, Hyper Lev and risk. It needs an `OPENAI_API_KEY` in Vercel (or a compatible provider). If the key is missing, the chat shows a friendly “isn’t configured yet” message. This is not financial advice.
+- **Hertz AI market agent (v1.5.0)** — the floating Hertz AI drawer now pulls **live CoinMarketCap data on the server** (Fear & Greed, global market cap and BTC dominance, BTC/ETH/BNB quotes, top gainers/losers, trending) and combines it with your current plan (pair, side, leverage, TP/SL, liquidation, R:R). Tap **What's moving?**, **Review my plan** or **Market brief**, or ask your own question. The drawer shows exactly which CMC data was used, says "Data from CoinMarketCap", and adds a not-financial-advice line. With no AI key the three buttons still work from fixed rules on the CMC numbers; with no CMC key the drawer says "CMC data unavailable" and never shows made-up numbers. See [Hackathon](#hackathon-build-with-cmc-api-hackathon).
 - **Hold time and a funding/borrow rate** (%/hour, editable) for the holding cost.
 - **Stop loss and take profit** as PnL % of collateral.
 - **Side-by-side results** for each mode: position size, fees or profit share (with the tier shown), funding, gross PnL, net PnL and ROI on collateral.
@@ -35,7 +35,7 @@ Before you open a trade, it shows you whether **Normal** mode or **Hyper Lev** m
 - **Settings**: Normal fee in bps (default 5, docs say 4–6), Hyper min size (default 750, docs example), leverage ranges, and an optional loss rebate.
 - **Read-only Connect Wallet** (Rabby, MetaMask or any browser wallet). It asks to switch to BNB Smart Chain, shows your USDT (BSC) and BNB balance, and has a **Use balance** button. It warns you if your collateral is more than your balance. No transactions and no signatures.
 
-Nothing to configure: **no API keys, no `.env` file, no environment variables.**
+The planner itself needs nothing: **no API keys and no `.env` file** for prices, charts, plans and alerts. Two optional server keys switch on the Hertz AI market agent: `CMC_API_KEY` (live market data) and `OPENAI_API_KEY` (chat AI, a free Groq key works). See [Hackathon](#hackathon-build-with-cmc-api-hackathon).
 
 ---
 
@@ -93,19 +93,72 @@ To stop the app, click in the terminal and press `Ctrl + C`.
 
 Every time you push to GitHub after that, Vercel updates the site automatically.
 
-### Optional: turn on Hertz AI
+### Optional: turn on the Hertz AI market agent
 
-Hertz AI needs an API key. Do **not** put the key in the code or in GitHub.
+Do **not** put any key in the code or in GitHub. Keys live only in Vercel (or a local `.env.local` file that git ignores). Both are optional and independent:
 
-1. Create an account at https://platform.openai.com and add a payment method if OpenAI asks for one.
-2. Open https://platform.openai.com/api-keys, click **Create new secret key**, copy the key, and store it somewhere safe. You will not see it again.
-3. In Vercel, open your `flowplan` project → **Settings** → **Environment Variables**.
-4. Add a variable named exactly `OPENAI_API_KEY` and paste the key as the value. Leave it available for Production (and Preview if you like).
-5. Optional: `OPENAI_MODEL` (default `gpt-4o-mini`) and `OPENAI_BASE_URL` (default `https://api.openai.com/v1`) if you use a compatible provider.
-6. Redeploy the project (Deployments → ⋯ on the latest deploy → Redeploy, or push a new commit). After it finishes, open FlowPlan and click **Hertz AI**.
+| Variable | What it turns on | Default |
+| --- | --- | --- |
+| `CMC_API_KEY` | Live CoinMarketCap data in the Hertz AI drawer | none: drawer says "CMC data unavailable" |
+| `OPENAI_API_KEY` | The chat box (works with any OpenAI-compatible provider) | none: quick buttons use rule-based answers |
+| `OPENAI_BASE_URL` | Which provider to call | `https://api.groq.com/openai/v1` (free Groq) |
+| `OPENAI_MODEL` | Which model to use | `openai/gpt-oss-120b` |
 
-If the key is missing, the chat button still appears, but the panel will say Hertz AI isn’t configured yet. The rest of the app works without it.
+See the [Hackathon](#hackathon-build-with-cmc-api-hackathon) section for the step-by-step key setup. After you add or change a variable in Vercel, **redeploy** so it takes effect.
 
+---
+
+## Hackathon: Build with CMC API Hackathon
+
+FlowPlan v1.5.0 is an entry in the [Build with CMC: API Hackathon, Round 2](https://coinmarketcap.com/api/resources/api-hackathon-2026-11/) (track: **AI Agents and Automation**). FlowPlan already existed; **the new, clearly identified CMC integration is the Hertz AI market agent** (`lib/cmc.ts`, `lib/brief.ts`, `app/api/cmc/brief/route.ts`, the upgraded `app/api/ai/route.ts` and `components/HertzAI.tsx`).
+
+**Data from CoinMarketCap.** FlowPlan is an unofficial community tool and is not affiliated with CoinMarketCap or HertzFlow. Nothing here is financial advice.
+
+### What the agent does
+1. The browser opens the Hertz AI drawer and calls `GET /api/cmc/brief` (our own route).
+2. The server reads `CMC_API_KEY`, calls CoinMarketCap, and keeps the result in a shared **3-minute cache** (one refresh costs about 6 API credits, however many people look).
+3. The drawer shows the numbers and a **"Data used"** list of the endpoints that loaded, plus a rule-based "brief before you trade" for your current plan.
+4. When you ask the chat AI, `POST /api/ai` fetches the same cached CMC data **on the server**, puts it and your plan in the prompt, and tells the model to use only those numbers. The reply is labelled with the data it used.
+5. The API key is never sent to the browser and never returned in any response.
+
+### CMC endpoints used (all server-side, header `X-CMC_PRO_API_KEY`)
+| Purpose | Endpoint | Plan needed |
+| --- | --- | --- |
+| Fear & Greed | `GET /v3/fear-and-greed/latest` | Basic and up |
+| Total market cap, BTC dominance | `GET /v1/global-metrics/quotes/latest` | Basic and up |
+| BTC / ETH / BNB price and % changes | `GET /v3/cryptocurrency/quotes/latest?id=1,1027,1839` | Basic and up |
+| Top gainers and losers (24h) | `GET /v1/cryptocurrency/trending/gainers-losers` (called twice, desc and asc) | **Startup** and up |
+| Trending by CMC search volume | `GET /v1/cryptocurrency/trending/latest` | **Startup** and up |
+
+If an endpoint is not in your plan (for example gainers/losers on the free Basic plan) that part is marked unavailable in the "Data used" list and the rest still works. XAU/USD (gold) has no CMC crypto quote, so gold plans only get market-wide context.
+
+### Rules the agent applies (no AI needed)
+Sentiment extremes (Fear & Greed under 20 or over 80, and whether your side is with the crowd), whole-market 24h move against your side, BTC dominance direction for ETH/BNB plans, chasing a 7%+ day, whether the last 24h move is bigger than your liquidation distance (about 100 / leverage %), high leverage with no stop loss, and risk/reward under 1.
+
+### Set up the keys (beginner steps)
+**A. CoinMarketCap key (live data)**
+1. Create a free account at https://coinmarketcap.com/api/ and copy your API key from the dashboard.
+2. For the hackathon: register on the hackathon's DoraHacks page and enter **the same email as your CoinMarketCap account**. That upgrades your own key to the free **Startup** tier until the event closes (this unlocks gainers/losers and trending).
+3. In Vercel: your `flowplan` project → **Settings** → **Environment Variables** → name `CMC_API_KEY`, value = your key → tick Production (and Preview) → **Save**.
+
+**B. Free Groq key (chat AI, optional)**
+1. Sign up at https://console.groq.com and open **API Keys** → **Create API Key**. Copy it.
+2. In Vercel add `OPENAI_API_KEY` = your Groq key. (The name says OpenAI, but Groq speaks the same protocol.)
+3. You do not need to set `OPENAI_BASE_URL` or `OPENAI_MODEL`: they default to Groq and `openai/gpt-oss-120b`. Groq's free plan has small limits (about 30 requests a minute and 8K tokens a minute at the time of writing), and Groq retires models from time to time. If the chat stops working, check Groq's model list and set `OPENAI_MODEL` (for example `openai/gpt-oss-20b`).
+4. **Redeploy**: Deployments → ⋯ on the latest deployment → **Redeploy**.
+
+**Local testing on Windows:** create a file named `.env.local` in the project folder (it is git-ignored) with these lines, then run `npm run dev`:
+```
+CMC_API_KEY=your_cmc_key_here
+OPENAI_API_KEY=your_groq_key_here
+```
+Never commit `.env.local`, never paste keys into code, and never share them. If a key leaks, rotate it in the CoinMarketCap or Groq dashboard.
+
+### Hackathon submission checklist
+- Public GitHub repo (this one), deployed link (https://flowplan-rust.vercel.app), a short screen recording of Hertz AI answering with live CMC data.
+- Name the endpoints (table above) and show a real API call and response (the "Data used" list and the recording).
+- Pick the track **AI Agents and Automation**, add a short note on what the CMC API made possible and where it got in the way, and post on X with your DoraHacks link and `#BuildwithCMC`.
+- Submissions close **9 Dec 2026, 23:59 UTC** (10 Dec 00:59 Africa/Lagos).
 
 ---
 
@@ -157,7 +210,8 @@ The live HertzFlow trade panel shows a **95x** max on the current markets, so th
 app/
   api/prices/route.ts   Server route: HertzFlow Oracle + 5m/1h/24h reference changes (10s cache)
   api/candles/route.ts  Server route: reference candles (Binance / gold)
-  api/ai/route.ts      Hertz AI chat (needs OPENAI_API_KEY; never commit keys)
+  api/ai/route.ts      Hertz AI market agent chat (OPENAI_API_KEY, plus CMC data; never commit keys)
+  api/cmc/brief/route.ts  Server route: cached CoinMarketCap snapshot (CMC_API_KEY)
   layout.tsx            Page title, social preview metadata
   page.tsx              Home page
   globals.css           Styles (dark + cyan theme)
@@ -183,9 +237,11 @@ lib/
   analysis.ts           Saved chart-analysis rules and storage (pure functions)
   alerts.ts             Alert-trigger rules and storage (pure functions)
   refQuotes.ts          5m / 1h / 24h reference percent changes
-  ai.ts                 Hertz AI prompt and input sanitizers
+  ai.ts                 Hertz AI prompt, provider defaults (Groq) and input sanitizers
+  cmc.ts                CoinMarketCap fetch, parsers and 3-minute cache (server only)
+  brief.ts              Rule-based market brief + prompt block (pure functions)
   wallet.ts             BSC chain + USDT balance helpers (viem)
-tests/                  Unit tests (math + alert triggers)
+tests/                  Unit tests (math, alerts, CMC parsers, agent route)
 public/                 Logo + fonts
 ```
 

@@ -23,13 +23,22 @@ export function aiConfigured(): boolean {
   return Boolean(process.env.OPENAI_API_KEY?.trim());
 }
 
+/** Defaults point at Groq's free OpenAI-compatible API. Override with OPENAI_BASE_URL / OPENAI_MODEL for any other provider. */
+export const DEFAULT_AI_BASE_URL = "https://api.groq.com/openai/v1";
+export const DEFAULT_AI_MODEL = "openai/gpt-oss-120b";
+
 export function aiModel(): string {
-  return process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
+  return process.env.OPENAI_MODEL?.trim() || DEFAULT_AI_MODEL;
 }
 
 export function aiBaseUrl(): string {
-  const raw = process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1";
+  const raw = process.env.OPENAI_BASE_URL?.trim() || DEFAULT_AI_BASE_URL;
   return raw.replace(/\/+$/, "");
+}
+
+/** gpt-oss models on Groq think before answering; "low" keeps replies fast and inside the free token limits. */
+export function aiExtraParams(model: string): Record<string, unknown> {
+  return /(^|\/)gpt-oss/i.test(model) ? { reasoning_effort: "low" } : {};
 }
 
 function num(n: number | null | undefined, dp = 2): string {
@@ -56,7 +65,7 @@ export function formatPlanContext(plan: AiPlanContext | null): string {
   ].join("\n");
 }
 
-export function buildSystemPrompt(plan: AiPlanContext | null): string {
+export function buildSystemPrompt(plan: AiPlanContext | null, marketBlock = ""): string {
   return `You are Hertz AI, a friendly in-app assistant inside FlowPlan, an unofficial community trade planner for HertzFlow (RFQ perps on BNB Chain, USDT collateral). You were added by @emnirex / Hertzflow Africa. You are not an official HertzFlow employee and you are not financial advice.
 
 Be clear and concise, as if talking to a beginner who uses Windows, VS Code and Rabby. Use short paragraphs or bullets. If you are unsure, say so and point them to the official app (https://www.hertzflow.xyz/) or docs (https://hertzflow.gitbook.io/hertzflow-docs). Never tell someone to place a trade, never ask for a seed phrase, private key, or API key, and never pretend you can execute orders.
@@ -71,7 +80,7 @@ Facts about HertzFlow and FlowPlan you should prefer:
 
 Current trade plan in the planner (use this when the question is about "this trade", "my plan", risk, or which mode is better):
 ${formatPlanContext(plan)}
-`;
+${marketBlock ? `\n${marketBlock}\n` : ""}`;
 }
 
 export type ChatRole = "user" | "assistant";

@@ -1010,3 +1010,38 @@ body.chart-fs .hertz-ai { display: none; }
 .chart-panel.is-fs-css .plan-levels-chart {
   min-height: 0; height: auto; flex: 1 1 auto;
 }
+
+/* Hertz AI market agent (v1.5.0) */
+.ai-badge { margin-left: 6px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line-strong); font-family: var(--sans); font-size: 9.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-2); vertical-align: middle; }
+.ai-mkt { padding: 8px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; font-size: 11.5px; }
+.ai-mkt-note { color: var(--muted); }
+.ai-mkt-off { display: flex; flex-direction: column; gap: 3px; padding: 7px 9px; border-radius: 10px; border: 1px solid rgba(255,191,0,.35); background: rgba(255,191,0,.07); color: var(--muted); }
+.ai-mkt-off b { color: var(--warn); }
+.ai-mkt-off button, .ai-attr button { align-self: flex-start; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink); border-radius: 8px; padding: 2px 8px; font-size: 11px; font-weight: 700; }
+.ai-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.ai-chips .chip { padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); font-family: var(--mono); font-size: 10.5px; white-space: nowrap; }
+.ai-chips .chip b { color: var(--ink); font-weight: 600; }
+.ai-chips .chip.warn { border-color: rgba(255,191,0,.5); color: var(--warn); }
+.ai-chips .up, .ai-mkt .up { color: var(--long); font-style: normal; }
+.ai-chips .dn, .ai-mkt .dn { color: var(--short); font-style: normal; }
+.ai-brief { padding: 4px 8px; border-radius: 8px; font-weight: 700; font-size: 11.5px; border: 1px solid var(--line); }
+.ai-brief.lv-caution { color: var(--warn); border-color: rgba(255,191,0,.45); background: rgba(255,191,0,.07); }
+.ai-brief.lv-mixed { color: var(--hyper); }
+.ai-brief.lv-calm { color: var(--long); }
+.ai-used summary { cursor: pointer; color: var(--dim); font-size: 11px; }
+.ai-used ul { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; max-height: 84px; overflow: auto; }
+.ai-used li.ok { color: var(--muted); }
+.ai-used li.off { color: var(--dim); }
+.ai-used code { font-family: var(--mono); font-size: 10px; color: var(--accent-2); }
+.ai-used em { font-style: normal; color: var(--warn); }
+.ai-attr { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--dim); font-size: 10.5px; }
+.ai-attr a { color: var(--accent-2); font-weight: 700; }
+.ai-quick { display: flex; gap: 6px; padding: 8px 12px 0; flex-wrap: wrap; }
+.ai-quick button { border: 1px solid var(--line-strong); background: var(--panel-2); color: var(--ink); border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 700; }
+.ai-quick button:hover:not(:disabled) { background: rgba(34,211,238,.1); border-color: var(--accent); }
+.ai-quick button:disabled { opacity: .5; }
+.ai-meta { color: var(--dim); font-size: 10.5px; line-height: 1.4; }
+.ai-foot { padding: 4px 12px 8px; color: var(--dim); font-size: 10px; line-height: 1.35; }
+.ai-form textarea:disabled { opacity: .6; }
+.ai-panel { height: min(600px, calc(100vh - 100px)); }
+@media (max-width: 760px) { .ai-panel { height: min(78vh, 600px); } }
